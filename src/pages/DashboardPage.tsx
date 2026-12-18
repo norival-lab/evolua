@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Award, PlusCircle, ArrowRight } from 'lucide-react';
-import type { Measurement, TimeRange, UserSettings } from '../types/models';
+import type { BmiTone, Measurement, TimeRange, UserSettings } from '../types/models';
 import { WeightChart } from '../components/WeightChart';
 import {
   computeStatistics,
@@ -32,6 +32,13 @@ const PERIOD_OPTIONS: Array<{ id: Exclude<TimeRange, 'custom'>; label: string }>
   { id: 'all', label: 'Tudo' }
 ];
 
+function toneBadgeClass(tone: BmiTone): string {
+  if (tone === 'positive') return 'badge-positive';
+  if (tone === 'attention') return 'badge-attention';
+  if (tone === 'alert') return 'badge-alert';
+  return '';
+}
+
 export function DashboardPage({
   settings,
   measurements,
@@ -39,20 +46,42 @@ export function DashboardPage({
   onGoToEvolutionStats,
   onGoToSettings
 }: DashboardPageProps) {
-  const [period, setPeriod] = useState<Exclude<TimeRange, 'custom'>>('90d');
+  const [selectedPeriod, setSelectedPeriod] = useState<Exclude<TimeRange, 'custom'> | null>(
+    null
+  );
+  const [showTrend, setShowTrend] = useState(true);
 
   const stats = useMemo(
     () => computeStatistics(measurements, settings),
     [measurements, settings]
   );
 
+  // Smart default: show 90D when recent weights exist, otherwise fall back to Tudo
+  const effectivePeriod = useMemo<Exclude<TimeRange, 'custom'>>(() => {
+    if (selectedPeriod !== null) {
+      return selectedPeriod;
+    }
+    const has90dWeights = filterMeasurementsByRange(measurements, '90d').some(
+      (m) => m.weightKg !== null
+    );
+    if (!has90dWeights && stats.weightRecordsCount > 0) {
+      return 'all';
+    }
+    return '90d';
+  }, [selectedPeriod, measurements, stats.weightRecordsCount]);
+
   const chartMeasurements = useMemo(
-    () => filterMeasurementsByRange(measurements, period),
-    [measurements, period]
+    () => filterMeasurementsByRange(measurements, effectivePeriod),
+    [measurements, effectivePeriod]
+  );
+
+  const chartWeightCount = useMemo(
+    () => chartMeasurements.filter((m) => m.weightKg !== null).length,
+    [chartMeasurements]
   );
 
   const hasAnyRecord = measurements.length > 0;
-  const { goalProgress } = stats;
+  const { goalProgress, waistGoalProgress } = stats;
 
   const weightDeltaTone =
     stats.lastWeighInVariation === null
@@ -125,7 +154,7 @@ export function DashboardPage({
         )}
       </section>
 
-      {/* Meta e Progresso */}
+      {/* Metas e Progresso */}
       <section className="card">
         <div className="section-header">
           <span className="section-title">Meta de peso</span>
@@ -168,9 +197,7 @@ export function DashboardPage({
 
             <div className="field" style={{ gap: 8 }}>
               <div className="section-header">
-                <span className="metric-label">
-                  Progresso rumo à meta
-                </span>
+                <span className="metric-label">Progresso rumo à meta</span>
                 <span className="metric-label tabular-nums tone-positive" style={{ fontWeight: 600 }}>
                   {goalProgress.progressPercent !== null
                     ? `${formatNumberBR(goalProgress.progressPercent, 0, 1)}%`
@@ -218,6 +245,61 @@ export function DashboardPage({
             </button>
           </div>
         )}
+
+        {waistGoalProgress.isValidGoal && (
+          <>
+            <hr className="divider" />
+            <div className="field" style={{ gap: 8 }}>
+              <div className="section-header">
+                <span className="section-title">Meta abdominal</span>
+                {waistGoalProgress.goalReached ? (
+                  <span className="badge badge-positive">
+                    <Award size={14} />
+                    <span>Meta atingida</span>
+                  </span>
+                ) : (
+                  <span className="metric-label tabular-nums tone-blue" style={{ fontWeight: 600 }}>
+                    {waistGoalProgress.progressPercent !== null
+                      ? `${formatNumberBR(waistGoalProgress.progressPercent, 0, 1)}%`
+                      : '—'}
+                  </span>
+                )}
+              </div>
+
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={waistGoalProgress.progressPercent ?? 0}
+              >
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${waistGoalProgress.progressPercent ?? 0}%`,
+                    background: 'var(--accent-blue)'
+                  }}
+                />
+              </div>
+
+              <div className="section-header" style={{ flexWrap: 'wrap' }}>
+                <span className="metric-helper tabular-nums">
+                  {formatCm(waistGoalProgress.initialWaist)} →{' '}
+                  {formatCm(waistGoalProgress.targetWaist)}
+                </span>
+                <span className="metric-helper tabular-nums">
+                  {waistGoalProgress.goalReached
+                    ? waistGoalProgress.exceededByCm !== null
+                      ? `${formatCm(waistGoalProgress.exceededByCm)} além da meta`
+                      : 'Objetivo alcançado'
+                    : waistGoalProgress.remainingCm !== null
+                      ? `Faltam ${formatCm(waistGoalProgress.remainingCm)}`
+                      : 'Registre uma medição abdominal'}
+                </span>
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* Gráfico Principal */}
@@ -230,13 +312,23 @@ export function DashboardPage({
                 key={opt.id}
                 type="button"
                 role="tab"
-                aria-selected={period === opt.id}
-                className={`chip ${period === opt.id ? 'active' : ''}`}
-                onClick={() => setPeriod(opt.id)}
+                aria-selected={effectivePeriod === opt.id}
+                className={`chip ${effectivePeriod === opt.id ? 'active' : ''}`}
+                onClick={() => setSelectedPeriod(opt.id)}
               >
                 {opt.label}
               </button>
             ))}
+            {chartWeightCount >= 3 && (
+              <button
+                type="button"
+                aria-pressed={showTrend}
+                className={`chip ${showTrend ? 'active' : ''}`}
+                onClick={() => setShowTrend((prev) => !prev)}
+              >
+                Tendência
+              </button>
+            )}
           </div>
         </div>
 
@@ -245,6 +337,7 @@ export function DashboardPage({
           metric="weight"
           style="area"
           targetWeightKg={settings.targetWeightKg}
+          showTrend={showTrend}
           height={230}
         />
       </section>
@@ -283,8 +376,8 @@ export function DashboardPage({
               {formatSignedCm(stats.waistTotalDiff)}
             </span>
             <span className="metric-helper">
-              {stats.initialWaist !== null && stats.waistRecordsCount >= 2
-                ? `Primeira: ${formatCm(stats.initialWaist)}`
+              {stats.initialWaist !== null && stats.waistTotalDiff !== null
+                ? `Inicial: ${formatCm(stats.initialWaist)}`
                 : 'Requer 2+ medições'}
             </span>
           </div>
@@ -319,31 +412,11 @@ export function DashboardPage({
         </div>
       </section>
 
-      {/* IMC Complementar */}
-      {stats.currentBmi && (
+      {/* IMC e RCE Complementares */}
+      {(stats.currentBmi || stats.currentWhtr) && (
         <section className="card">
           <div className="section-header">
-            <div className="field" style={{ gap: 2 }}>
-              <span className="section-title">IMC (indicador complementar)</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
-                <span className="metric-value tabular-nums">
-                  {formatNumberBR(stats.currentBmi.value, 1, 1)}
-                </span>
-                <span
-                  className={`badge ${
-                    stats.currentBmi.tone === 'positive'
-                      ? 'badge-positive'
-                      : stats.currentBmi.tone === 'attention'
-                        ? 'badge-attention'
-                        : stats.currentBmi.tone === 'alert'
-                          ? 'badge-alert'
-                          : ''
-                  }`}
-                >
-                  {stats.currentBmi.classification}
-                </span>
-              </div>
-            </div>
+            <span className="section-title">Indicadores de triagem (IMC e RCE)</span>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -352,6 +425,32 @@ export function DashboardPage({
               <span>Detalhes</span>
               <ArrowRight size={15} />
             </button>
+          </div>
+
+          <div className="grid-2">
+            {stats.currentBmi && (
+              <div className="stat-tile" style={{ gap: 6 }}>
+                <span className="metric-label">IMC atual</span>
+                <span className="metric-value tabular-nums">
+                  {formatNumberBR(stats.currentBmi.value, 1, 1)}
+                </span>
+                <span className={`badge ${toneBadgeClass(stats.currentBmi.tone)}`}>
+                  {stats.currentBmi.classification}
+                </span>
+              </div>
+            )}
+
+            {stats.currentWhtr && (
+              <div className="stat-tile" style={{ gap: 6 }}>
+                <span className="metric-label">Cintura / Altura (RCE)</span>
+                <span className="metric-value tabular-nums">
+                  {formatNumberBR(stats.currentWhtr.value, 2, 2)}
+                </span>
+                <span className={`badge ${toneBadgeClass(stats.currentWhtr.tone)}`}>
+                  {stats.currentWhtr.classification}
+                </span>
+              </div>
+            )}
           </div>
         </section>
       )}

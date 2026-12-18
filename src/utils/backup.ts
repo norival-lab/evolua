@@ -80,6 +80,12 @@ function validateSettingsShape(raw: unknown): raw is UserSettings {
   if (!isNullableFiniteNumber(raw.heightCm)) return false;
   if (!isNullableFiniteNumber(raw.initialWeightKg)) return false;
   if (!isNullableFiniteNumber(raw.targetWeightKg)) return false;
+  if (raw.initialWaistCm !== undefined && !isNullableFiniteNumber(raw.initialWaistCm)) {
+    return false;
+  }
+  if (raw.targetWaistCm !== undefined && !isNullableFiniteNumber(raw.targetWaistCm)) {
+    return false;
+  }
   if (raw.startDate !== null && (typeof raw.startDate !== 'string' || !isValidYmd(raw.startDate))) {
     return false;
   }

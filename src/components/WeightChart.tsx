@@ -14,7 +14,7 @@ import {
   YAxis
 } from 'recharts';
 import type { ChartMetric, ChartStyle, Measurement } from '../types/models';
-import { sortMeasurementsAsc } from '../utils/calculations';
+import { computeMovingAverage, sortMeasurementsAsc } from '../utils/calculations';
 import { formatDateBR, formatShortDateBR } from '../utils/dates';
 import { formatCm, formatKg } from '../utils/format';
 
@@ -23,6 +23,8 @@ interface ChartDatum {
   label: string;
   weightKg: number | null;
   waistCm: number | null;
+  weightTrend: number | null;
+  waistTrend: number | null;
 }
 
 interface WeightChartProps {
@@ -30,6 +32,8 @@ interface WeightChartProps {
   metric: ChartMetric;
   style: ChartStyle;
   targetWeightKg?: number | null;
+  targetWaistCm?: number | null;
+  showTrend?: boolean;
   height?: number;
   enableZoom?: boolean;
 }
@@ -55,10 +59,12 @@ interface TooltipPayloadItem {
 
 function CustomTooltip({
   active,
-  payload
+  payload,
+  showTrend
 }: {
   active?: boolean;
   payload?: TooltipPayloadItem[];
+  showTrend?: boolean;
 }) {
   if (!active || !payload || payload.length === 0) {
     return null;
@@ -75,8 +81,18 @@ function CustomTooltip({
       {datum.weightKg !== null && (
         <div style={{ color: '#34D399' }}>Peso: {formatKg(datum.weightKg)}</div>
       )}
+      {showTrend && datum.weightTrend !== null && (
+        <div style={{ color: '#A7F3D0', fontSize: '0.75rem' }}>
+          Tendência peso: {formatKg(datum.weightTrend)}
+        </div>
+      )}
       {datum.waistCm !== null && (
         <div style={{ color: '#60A5FA' }}>Abdômen: {formatCm(datum.waistCm)}</div>
+      )}
+      {showTrend && datum.waistTrend !== null && (
+        <div style={{ color: '#93C5FD', fontSize: '0.75rem' }}>
+          Tendência abdômen: {formatCm(datum.waistTrend)}
+        </div>
       )}
     </div>
   );
@@ -87,61 +103,86 @@ export function WeightChart({
   metric,
   style,
   targetWeightKg = null,
+  targetWaistCm = null,
+  showTrend = false,
   height = 260,
   enableZoom = false
 }: WeightChartProps) {
-  const { data, hasWeight, hasWaist, weightDomain, waistDomain } = useMemo(() => {
-    const asc = sortMeasurementsAsc(measurements);
+  const { data, hasWeight, hasWaist, hasWeightTrend, hasWaistTrend, weightDomain, waistDomain } =
+    useMemo(() => {
+      const asc = sortMeasurementsAsc(measurements);
 
-    // Filter to entries relevant to the chosen metric so empty unrelated entries don't clutter X-axis
-    const relevant = asc.filter((item) => {
-      if (metric === 'weight') return item.weightKg !== null;
-      if (metric === 'waist') return item.waistCm !== null;
-      return item.weightKg !== null || item.waistCm !== null;
-    });
+      const relevant = asc.filter((item) => {
+        if (metric === 'weight') return item.weightKg !== null;
+        if (metric === 'waist') return item.waistCm !== null;
+        return item.weightKg !== null || item.waistCm !== null;
+      });
 
-    const spanCrossYear =
-      relevant.length >= 2 &&
-      relevant[0].date.slice(0, 4) !== relevant[relevant.length - 1].date.slice(0, 4);
+      const spanCrossYear =
+        relevant.length >= 2 &&
+        relevant[0].date.slice(0, 4) !== relevant[relevant.length - 1].date.slice(0, 4);
 
-    // Group same-day entries without fabricating values
-    const byDate = new Map<string, ChartDatum>();
-    for (const item of relevant) {
-      const existing = byDate.get(item.date);
-      if (existing) {
-        if (item.weightKg !== null) existing.weightKg = item.weightKg;
-        if (item.waistCm !== null) existing.waistCm = item.waistCm;
-      } else {
-        byDate.set(item.date, {
-          date: item.date,
-          label: formatShortDateBR(item.date, spanCrossYear),
-          weightKg: item.weightKg,
-          waistCm: item.waistCm
-        });
+      const byDate = new Map<
+        string,
+        { date: string; label: string; weightKg: number | null; waistCm: number | null }
+      >();
+      for (const item of relevant) {
+        const existing = byDate.get(item.date);
+        if (existing) {
+          if (item.weightKg !== null) existing.weightKg = item.weightKg;
+          if (item.waistCm !== null) existing.waistCm = item.waistCm;
+        } else {
+          byDate.set(item.date, {
+            date: item.date,
+            label: formatShortDateBR(item.date, spanCrossYear),
+            weightKg: item.weightKg,
+            waistCm: item.waistCm
+          });
+        }
       }
-    }
 
-    const chartData = Array.from(byDate.values());
-    const weights = chartData
-      .map((d) => d.weightKg)
-      .filter((v): v is number => v !== null);
-    const waists = chartData
-      .map((d) => d.waistCm)
-      .filter((v): v is number => v !== null);
+      const rawRows = Array.from(byDate.values());
+      const weightTrends = computeMovingAverage(
+        rawRows.map((r) => r.weightKg),
+        4
+      );
+      const waistTrends = computeMovingAverage(
+        rawRows.map((r) => r.waistCm),
+        4
+      );
 
-    const wValues =
-      targetWeightKg !== null && metric !== 'waist' && weights.length > 0
-        ? [...weights, targetWeightKg]
-        : weights;
+      const chartData: ChartDatum[] = rawRows.map((row, idx) => ({
+        ...row,
+        weightTrend: weightTrends[idx],
+        waistTrend: waistTrends[idx]
+      }));
 
-    return {
-      data: chartData,
-      hasWeight: weights.length > 0,
-      hasWaist: waists.length > 0,
-      weightDomain: computePaddedDomain(wValues),
-      waistDomain: computePaddedDomain(waists)
-    };
-  }, [measurements, metric, targetWeightKg]);
+      const weights = chartData
+        .map((d) => d.weightKg)
+        .filter((v): v is number => v !== null);
+      const waists = chartData
+        .map((d) => d.waistCm)
+        .filter((v): v is number => v !== null);
+
+      const wValues =
+        targetWeightKg !== null && metric !== 'waist' && weights.length > 0
+          ? [...weights, targetWeightKg]
+          : weights;
+      const waValues =
+        targetWaistCm !== null && metric !== 'weight' && waists.length > 0
+          ? [...waists, targetWaistCm]
+          : waists;
+
+      return {
+        data: chartData,
+        hasWeight: weights.length > 0,
+        hasWaist: waists.length > 0,
+        hasWeightTrend: weightTrends.some((v) => v !== null),
+        hasWaistTrend: waistTrends.some((v) => v !== null),
+        weightDomain: computePaddedDomain(wValues),
+        waistDomain: computePaddedDomain(waValues)
+      };
+    }, [measurements, metric, targetWeightKg, targetWaistCm]);
 
   const showWeight = (metric === 'weight' || metric === 'both') && hasWeight;
   const showWaist = (metric === 'waist' || metric === 'both') && hasWaist;
@@ -159,6 +200,10 @@ export function WeightChart({
   const showPointsOnly = style === 'points';
   const strokeWidth = showPointsOnly ? 0 : 2.2;
   const dotRadius = showPointsOnly ? 5 : data.length <= 24 ? 3.5 : 2.5;
+  const showLegend =
+    metric === 'both' ||
+    (showWeight && showWaist) ||
+    (showTrend && ((showWeight && hasWeightTrend) || (showWaist && hasWaistTrend)));
 
   return (
     <div style={{ width: '100%', height: enableZoom && data.length >= 6 ? height + 28 : height }}>
@@ -222,9 +267,9 @@ export function WeightChart({
             />
           )}
 
-          <Tooltip content={<CustomTooltip />} />
+          <Tooltip content={<CustomTooltip showTrend={showTrend} />} />
 
-          {(metric === 'both' || (showWeight && showWaist)) && (
+          {showLegend && (
             <Legend
               wrapperStyle={{ fontSize: '12px', color: '#9CA3AF', paddingTop: '6px' }}
             />
@@ -235,6 +280,16 @@ export function WeightChart({
               yAxisId="weight"
               y={targetWeightKg}
               stroke="#34D399"
+              strokeOpacity={0.5}
+              strokeDasharray="4 4"
+            />
+          )}
+
+          {showWaist && targetWaistCm !== null && (
+            <ReferenceLine
+              yAxisId="waist"
+              y={targetWaistCm}
+              stroke="#60A5FA"
               strokeOpacity={0.5}
               strokeDasharray="4 4"
             />
@@ -319,6 +374,36 @@ export function WeightChart({
               connectNulls={false}
               dot={{ r: dotRadius, fill: '#60A5FA', strokeWidth: 0 }}
               activeDot={{ r: 6, fill: '#60A5FA' }}
+            />
+          )}
+
+          {showTrend && showWeight && hasWeightTrend && (
+            <Line
+              yAxisId="weight"
+              type="monotone"
+              dataKey="weightTrend"
+              name="Tendência peso"
+              stroke="#A7F3D0"
+              strokeWidth={1.8}
+              strokeDasharray="5 4"
+              connectNulls={false}
+              dot={false}
+              activeDot={{ r: 4, fill: '#A7F3D0' }}
+            />
+          )}
+
+          {showTrend && showWaist && hasWaistTrend && (
+            <Line
+              yAxisId="waist"
+              type="monotone"
+              dataKey="waistTrend"
+              name="Tendência abdômen"
+              stroke="#93C5FD"
+              strokeWidth={1.8}
+              strokeDasharray="5 4"
+              connectNulls={false}
+              dot={false}
+              activeDot={{ r: 4, fill: '#93C5FD' }}
             />
           )}
 

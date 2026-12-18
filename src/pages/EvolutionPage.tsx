@@ -3,12 +3,14 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis
 } from 'recharts';
 import type {
+  BmiTone,
   ChartMetric,
   ChartStyle,
   Measurement,
@@ -19,7 +21,9 @@ import { WeightChart } from '../components/WeightChart';
 import {
   computeBmiHistory,
   computePeriodComparison,
+  computePeriodSummaries,
   computeStatistics,
+  computeWhtrHistory,
   filterMeasurementsByRange,
   sortMeasurementsAsc
 } from '../utils/calculations';
@@ -63,6 +67,13 @@ const TIME_RANGES: Array<{ id: TimeRange; label: string }> = [
   { id: 'custom', label: 'Personalizado' }
 ];
 
+function toneBadgeClass(tone: BmiTone): string {
+  if (tone === 'positive') return 'badge-positive';
+  if (tone === 'attention') return 'badge-attention';
+  if (tone === 'alert') return 'badge-alert';
+  return '';
+}
+
 export function EvolutionPage({
   settings,
   measurements,
@@ -80,6 +91,10 @@ export function EvolutionPage({
   const [range, setRange] = useState<TimeRange>('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState(getTodayLocalDate());
+  const [showTrend, setShowTrend] = useState(true);
+
+  // Period Summary State
+  const [summaryGranularity, setSummaryGranularity] = useState<'month' | 'quarter'>('month');
 
   const stats = useMemo(
     () => computeStatistics(measurements, settings),
@@ -100,8 +115,24 @@ export function EvolutionPage({
     [filteredMeasurements]
   );
 
+  const periodSummaries = useMemo(
+    () => computePeriodSummaries(measurements, summaryGranularity),
+    [measurements, summaryGranularity]
+  );
+
   const bmiHistory = useMemo(() => {
     const raw = computeBmiHistory(measurements, settings.heightCm);
+    const spanCrossYear =
+      raw.length >= 2 &&
+      raw[0].date.slice(0, 4) !== raw[raw.length - 1].date.slice(0, 4);
+    return raw.map((pt) => ({
+      ...pt,
+      label: formatShortDateBR(pt.date, spanCrossYear)
+    }));
+  }, [measurements, settings.heightCm]);
+
+  const whtrHistory = useMemo(() => {
+    const raw = computeWhtrHistory(measurements, settings.heightCm);
     const spanCrossYear =
       raw.length >= 2 &&
       raw[0].date.slice(0, 4) !== raw[raw.length - 1].date.slice(0, 4);
@@ -172,6 +203,14 @@ export function EvolutionPage({
                     {s.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  aria-pressed={showTrend}
+                  className={`chip ${showTrend ? 'active' : ''}`}
+                  onClick={() => setShowTrend((prev) => !prev)}
+                >
+                  Linha de tendência (média móvel)
+                </button>
               </div>
             </div>
 
@@ -231,6 +270,8 @@ export function EvolutionPage({
               metric={metric}
               style={chartStyle}
               targetWeightKg={settings.targetWeightKg}
+              targetWaistCm={settings.targetWaistCm ?? null}
+              showTrend={showTrend}
               height={280}
               enableZoom={true}
             />
@@ -427,12 +468,188 @@ export function EvolutionPage({
                   {formatSignedCm(stats.waistTotalDiff)}
                 </span>
                 <span className="metric-helper tabular-nums">
-                  {stats.initialWaist !== null && stats.currentWaist !== null && stats.waistRecordsCount >= 2
+                  {stats.initialWaist !== null &&
+                  stats.currentWaist !== null &&
+                  stats.waistTotalDiff !== null
                     ? `${formatCm(stats.initialWaist)} → ${formatCm(stats.currentWaist)}`
                     : `${stats.waistRecordsCount} medição(ões) registrada(s)`}
                 </span>
               </div>
             </div>
+          </section>
+
+          {/* Resumo Consolidado Mensal / Trimestral */}
+          <section className="card">
+            <div className="section-header" style={{ flexWrap: 'wrap' }}>
+              <span className="section-title">Resumo por período</span>
+              <div className="chip-row" role="tablist" aria-label="Granularidade do resumo">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={summaryGranularity === 'month'}
+                  className={`chip ${summaryGranularity === 'month' ? 'active' : ''}`}
+                  onClick={() => setSummaryGranularity('month')}
+                >
+                  Mensal
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={summaryGranularity === 'quarter'}
+                  className={`chip ${summaryGranularity === 'quarter' ? 'active' : ''}`}
+                  onClick={() => setSummaryGranularity('quarter')}
+                >
+                  Trimestral
+                </button>
+              </div>
+            </div>
+
+            {periodSummaries.length === 0 ? (
+              <p className="page-subtitle">
+                Registre medições para acompanhar o consolidado mensal e trimestral.
+              </p>
+            ) : (
+              <div className="history-list">
+                {periodSummaries.map((row) => (
+                  <div key={row.key} className="stat-tile" style={{ gap: 6 }}>
+                    <div className="section-header">
+                      <span className="history-date tabular-nums">{row.label}</span>
+                      <span className="metric-helper tabular-nums">
+                        {row.recordCount} {row.recordCount === 1 ? 'registro' : 'registros'}
+                      </span>
+                    </div>
+
+                    <div className="grid-2 tabular-nums" style={{ fontSize: '0.88rem' }}>
+                      <div>
+                        <span className="metric-label">Peso final: </span>
+                        <strong>{formatKg(row.endWeightKg)}</strong>
+                        {row.weightDeltaKg !== null && (
+                          <span
+                            className={`metric-helper ${
+                              row.weightDeltaKg < 0
+                                ? 'tone-positive'
+                                : row.weightDeltaKg > 0
+                                  ? 'tone-attention'
+                                  : ''
+                            }`}
+                            style={{ marginLeft: 6 }}
+                          >
+                            ({formatSignedKg(row.weightDeltaKg)})
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <span className="metric-label">Abdômen: </span>
+                        <strong>{formatCm(row.endWaistCm)}</strong>
+                        {row.waistDeltaCm !== null && (
+                          <span
+                            className={`metric-helper ${
+                              row.waistDeltaCm < 0
+                                ? 'tone-positive'
+                                : row.waistDeltaCm > 0
+                                  ? 'tone-attention'
+                                  : ''
+                            }`}
+                            style={{ marginLeft: 6 }}
+                          >
+                            ({formatSignedCm(row.waistDeltaCm)})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Relação Cintura / Altura (RCE) */}
+          <section className="card">
+            <span className="section-title">Relação Cintura / Altura (RCE)</span>
+
+            {settings.heightCm === null ? (
+              <p className="page-subtitle">
+                Informe sua altura nas configurações para calcular automaticamente a relação cintura/altura.
+              </p>
+            ) : stats.currentWhtr === null ? (
+              <p className="page-subtitle">
+                Registre uma circunferência abdominal para calcular a RCE com sua altura configurada ({formatCm(settings.heightCm)}).
+              </p>
+            ) : (
+              <>
+                <div className="section-header" style={{ flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                    <span className="metric-hero tabular-nums">
+                      {formatNumberBR(stats.currentWhtr.value, 2, 2)}
+                    </span>
+                    <span className="metric-helper">Referência saudável: &lt; 0,50</span>
+                  </div>
+                  <span className={`badge ${toneBadgeClass(stats.currentWhtr.tone)}`}>
+                    {stats.currentWhtr.classification}
+                  </span>
+                </div>
+
+                {whtrHistory.length >= 2 && (
+                  <div style={{ width: '100%', height: 200 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart
+                        data={whtrHistory}
+                        margin={{ top: 10, right: 10, left: -16, bottom: 4 }}
+                      >
+                        <CartesianGrid stroke="#252A32" strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="label"
+                          stroke="#6B7280"
+                          tick={{ fill: '#9CA3AF', fontSize: 11 }}
+                          tickLine={false}
+                          minTickGap={22}
+                        />
+                        <YAxis
+                          stroke="#9CA3AF"
+                          tick={{ fill: '#9CA3AF', fontSize: 11 }}
+                          tickLine={false}
+                          axisLine={false}
+                          width={44}
+                          domain={['auto', 'auto']}
+                          tickFormatter={(v: number) => formatNumberBR(v, 2, 2)}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#101317',
+                            border: '1px solid #323944',
+                            borderRadius: '10px',
+                            fontSize: '12px'
+                          }}
+                          formatter={(value: number) => [formatNumberBR(value, 2, 2), 'RCE']}
+                          labelFormatter={(_, payload) => {
+                            const pt = payload?.[0]?.payload as { date?: string } | undefined;
+                            return pt?.date ? formatDateBR(pt.date) : '';
+                          }}
+                        />
+                        <ReferenceLine
+                          y={0.5}
+                          stroke="#34D399"
+                          strokeOpacity={0.5}
+                          strokeDasharray="4 4"
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="rce"
+                          stroke="#60A5FA"
+                          strokeWidth={2}
+                          dot={{ r: 3, fill: '#60A5FA', strokeWidth: 0 }}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+
+                <div className="callout">
+                  A Relação Cintura/Altura (abdômen ÷ altura) ajuda a acompanhar a redução da gordura abdominal central; valores abaixo de 0,50 indicam menor risco metabólico.
+                </div>
+              </>
+            )}
           </section>
 
           {/* IMC Complementar */}
@@ -458,17 +675,7 @@ export function EvolutionPage({
                       Altura: {formatCm(settings.heightCm)}
                     </span>
                   </div>
-                  <span
-                    className={`badge ${
-                      stats.currentBmi.tone === 'positive'
-                        ? 'badge-positive'
-                        : stats.currentBmi.tone === 'attention'
-                          ? 'badge-attention'
-                          : stats.currentBmi.tone === 'alert'
-                            ? 'badge-alert'
-                            : ''
-                    }`}
-                  >
+                  <span className={`badge ${toneBadgeClass(stats.currentBmi.tone)}`}>
                     {stats.currentBmi.classification}
                   </span>
                 </div>

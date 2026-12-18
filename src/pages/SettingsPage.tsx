@@ -22,6 +22,7 @@ import {
   formatBytes,
   parseDecimalInput,
   validateHeight,
+  validateWaist,
   validateWeight
 } from '../utils/format';
 
@@ -48,6 +49,16 @@ export function SettingsPage({
   const [targetWeightRaw, setTargetWeightRaw] = useState(
     settings.targetWeightKg !== null
       ? String(settings.targetWeightKg).replace('.', ',')
+      : ''
+  );
+  const [initialWaistRaw, setInitialWaistRaw] = useState(
+    settings.initialWaistCm !== null && settings.initialWaistCm !== undefined
+      ? String(settings.initialWaistCm).replace('.', ',')
+      : ''
+  );
+  const [targetWaistRaw, setTargetWaistRaw] = useState(
+    settings.targetWaistCm !== null && settings.targetWaistCm !== undefined
+      ? String(settings.targetWaistCm).replace('.', ',')
       : ''
   );
   const [startDate, setStartDate] = useState(settings.startDate ?? '');
@@ -80,6 +91,16 @@ export function SettingsPage({
     setTargetWeightRaw(
       settings.targetWeightKg !== null
         ? String(settings.targetWeightKg).replace('.', ',')
+        : ''
+    );
+    setInitialWaistRaw(
+      settings.initialWaistCm !== null && settings.initialWaistCm !== undefined
+        ? String(settings.initialWaistCm).replace('.', ',')
+        : ''
+    );
+    setTargetWaistRaw(
+      settings.targetWaistCm !== null && settings.targetWaistCm !== undefined
+        ? String(settings.targetWaistCm).replace('.', ',')
         : ''
     );
     setStartDate(settings.startDate ?? '');
@@ -147,6 +168,45 @@ export function SettingsPage({
       return;
     }
 
+    let initialWaistCm: number | null = null;
+    if (initialWaistRaw.trim() !== '') {
+      const parsed = parseDecimalInput(initialWaistRaw);
+      if (parsed === null) {
+        setProfileError('Circunferência abdominal inicial inválida.');
+        return;
+      }
+      const msg = validateWaist(parsed);
+      if (msg) {
+        setProfileError(msg);
+        return;
+      }
+      initialWaistCm = parsed;
+    }
+
+    let targetWaistCm: number | null = null;
+    if (targetWaistRaw.trim() !== '') {
+      const parsed = parseDecimalInput(targetWaistRaw);
+      if (parsed === null) {
+        setProfileError('Meta de circunferência abdominal inválida.');
+        return;
+      }
+      const msg = validateWaist(parsed);
+      if (msg) {
+        setProfileError(msg);
+        return;
+      }
+      targetWaistCm = parsed;
+    }
+
+    if (
+      initialWaistCm !== null &&
+      targetWaistCm !== null &&
+      targetWaistCm >= initialWaistCm
+    ) {
+      setProfileError('A meta de abdômen deve ser menor que a medida inicial.');
+      return;
+    }
+
     if (startDate.trim() !== '' && !isValidYmd(startDate)) {
       setProfileError('Data de início inválida.');
       return;
@@ -159,6 +219,8 @@ export function SettingsPage({
         heightCm,
         initialWeightKg,
         targetWeightKg,
+        initialWaistCm,
+        targetWaistCm,
         startDate: startDate.trim() || null
       });
       onNotify('Configurações atualizadas.', 'positive');
@@ -315,6 +377,38 @@ export function SettingsPage({
               placeholder="Ex.: 110,0"
               value={targetWeightRaw}
               onChange={(e) => setTargetWeightRaw(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor="cfg-initial-waist">
+              Abdômen inicial (cm)
+            </label>
+            <input
+              id="cfg-initial-waist"
+              type="text"
+              inputMode="decimal"
+              className="input tabular-nums"
+              placeholder="Ex.: 124,0"
+              value={initialWaistRaw}
+              onChange={(e) => setInitialWaistRaw(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="cfg-target-waist">
+              Meta de abdômen (cm)
+            </label>
+            <input
+              id="cfg-target-waist"
+              type="text"
+              inputMode="decimal"
+              className="input tabular-nums"
+              placeholder="Ex.: 98,0"
+              value={targetWaistRaw}
+              onChange={(e) => setTargetWaistRaw(e.target.value)}
             />
           </div>
         </div>

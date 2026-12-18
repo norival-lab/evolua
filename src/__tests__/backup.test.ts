@@ -13,6 +13,7 @@ import {
   validateBackupZip
 } from '../utils/backup';
 import { generateMeasurementsCsv } from '../utils/csv';
+import { sha256Hex } from '../utils/sha256';
 
 let dbA: EvoluaDatabase;
 let dbB: EvoluaDatabase;
@@ -74,6 +75,8 @@ describe('Backup completo ZIP e restauração validada', () => {
         heightCm: 176,
         initialWeightKg: 150,
         targetWeightKg: 110,
+        initialWaistCm: 134,
+        targetWaistCm: 100,
         startDate: '2026-01-01',
         onboardingCompleted: true
       },
@@ -106,7 +109,46 @@ describe('Backup completo ZIP e restauração validada', () => {
 
     expect(restoredSettings.appName).toBe('EVOLUA Pessoal');
     expect(restoredSettings.targetWeightKg).toBe(110);
+    expect(restoredSettings.initialWaistCm).toBe(134);
+    expect(restoredSettings.targetWaistCm).toBe(100);
     expect(restoredMeasurements).toHaveLength(2);
+  });
+
+  it('restaura backup antigo sem campos de meta abdominal mantendo compatibilidade', async () => {
+    const legacyData = {
+      settings: {
+        id: 'profile',
+        appName: 'EVOLUA',
+        heightCm: 175,
+        initialWeightKg: 140,
+        targetWeightKg: 100,
+        startDate: '2026-01-01',
+        onboardingCompleted: true,
+        lastBackupAt: null,
+        createdAt: '2026-01-01T10:00:00.000Z',
+        updatedAt: '2026-01-01T10:00:00.000Z'
+      },
+      measurements: []
+    };
+    const manifest = {
+      app: 'EVOLUA',
+      schemaVersion: 1,
+      exportedAt: '2026-01-01T10:00:00.000Z',
+      dataHash: sha256Hex(JSON.stringify(legacyData)),
+      data: legacyData
+    };
+    const zip = new JSZip();
+    zip.file('backup.json', JSON.stringify(manifest));
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+
+    const validation = await validateBackupZip(bytes);
+    expect(validation.valid).toBe(true);
+    if (!validation.valid) return;
+
+    await restoreValidatedBackup(validation.payload, dbB);
+    const restoredSettings = await getOrInitSettings(dbB);
+    expect(restoredSettings.initialWaistCm).toBeNull();
+    expect(restoredSettings.targetWaistCm).toBeNull();
   });
 
   it('rejeita backup adulterado ou com versão incompatível sem corromper os dados', async () => {

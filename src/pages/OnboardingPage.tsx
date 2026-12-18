@@ -8,6 +8,7 @@ import { formatDateTimeBR, getTodayLocalDate, isValidYmd } from '../utils/dates'
 import {
   parseDecimalInput,
   validateHeight,
+  validateWaist,
   validateWeight
 } from '../utils/format';
 
@@ -29,6 +30,16 @@ export function OnboardingPage({ settings, onCompleted }: OnboardingPageProps) {
   const [targetWeightRaw, setTargetWeightRaw] = useState(
     settings.targetWeightKg !== null
       ? String(settings.targetWeightKg).replace('.', ',')
+      : ''
+  );
+  const [initialWaistRaw, setInitialWaistRaw] = useState(
+    settings.initialWaistCm !== null && settings.initialWaistCm !== undefined
+      ? String(settings.initialWaistCm).replace('.', ',')
+      : ''
+  );
+  const [targetWaistRaw, setTargetWaistRaw] = useState(
+    settings.targetWaistCm !== null && settings.targetWaistCm !== undefined
+      ? String(settings.targetWaistCm).replace('.', ',')
       : ''
   );
   const [startDate, setStartDate] = useState(settings.startDate ?? getTodayLocalDate());
@@ -100,6 +111,45 @@ export function OnboardingPage({ settings, onCompleted }: OnboardingPageProps) {
       return;
     }
 
+    let initialWaistCm: number | null = null;
+    if (initialWaistRaw.trim() !== '') {
+      const parsed = parseDecimalInput(initialWaistRaw);
+      if (parsed === null) {
+        setError('Abdômen inicial inválido (ex.: 124,0).');
+        return;
+      }
+      const msg = validateWaist(parsed);
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      initialWaistCm = parsed;
+    }
+
+    let targetWaistCm: number | null = null;
+    if (targetWaistRaw.trim() !== '') {
+      const parsed = parseDecimalInput(targetWaistRaw);
+      if (parsed === null) {
+        setError('Meta de abdômen inválida (ex.: 98,0).');
+        return;
+      }
+      const msg = validateWaist(parsed);
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      targetWaistCm = parsed;
+    }
+
+    if (
+      initialWaistCm !== null &&
+      targetWaistCm !== null &&
+      targetWaistCm >= initialWaistCm
+    ) {
+      setError('A meta de abdômen deve ser menor que a medida inicial.');
+      return;
+    }
+
     if (startDate && !isValidYmd(startDate)) {
       setError('Informe uma data de início válida.');
       return;
@@ -112,6 +162,8 @@ export function OnboardingPage({ settings, onCompleted }: OnboardingPageProps) {
         heightCm,
         initialWeightKg,
         targetWeightKg,
+        initialWaistCm,
+        targetWaistCm,
         startDate: startDate || getTodayLocalDate(),
         onboardingCompleted: true
       });
@@ -256,6 +308,38 @@ export function OnboardingPage({ settings, onCompleted }: OnboardingPageProps) {
               placeholder="Ex.: 110,0"
               value={targetWeightRaw}
               onChange={(e) => setTargetWeightRaw(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor="onb-initial-waist">
+              <span>Abdômen inicial (cm)</span>
+            </label>
+            <input
+              id="onb-initial-waist"
+              type="text"
+              inputMode="decimal"
+              className="input tabular-nums"
+              placeholder="Opcional"
+              value={initialWaistRaw}
+              onChange={(e) => setInitialWaistRaw(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="onb-target-waist">
+              <span>Meta abdômen (cm)</span>
+            </label>
+            <input
+              id="onb-target-waist"
+              type="text"
+              inputMode="decimal"
+              className="input tabular-nums"
+              placeholder="Opcional"
+              value={targetWaistRaw}
+              onChange={(e) => setTargetWaistRaw(e.target.value)}
             />
           </div>
         </div>

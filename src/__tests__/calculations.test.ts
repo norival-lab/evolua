@@ -4,8 +4,13 @@ import {
   computeBmi,
   computeBmiHistory,
   computeGoalProgress,
+  computeMovingAverage,
   computePeriodComparison,
+  computePeriodSummaries,
   computeStatistics,
+  computeWaistGoalProgress,
+  computeWhtr,
+  computeWhtrHistory,
   filterMeasurementsByRange
 } from '../utils/calculations';
 
@@ -16,6 +21,8 @@ function makeSettings(overrides: Partial<UserSettings> = {}): UserSettings {
     heightCm: 175,
     initialWeightKg: 150,
     targetWeightKg: 110,
+    initialWaistCm: null,
+    targetWaistCm: null,
     startDate: '2026-01-01',
     onboardingCompleted: true,
     lastBackupAt: null,
@@ -153,5 +160,103 @@ describe('computeStatistics', () => {
     expect(comp?.delta).toBe(-4);
     expect(comp?.firstDate).toBe('2026-02-01');
     expect(comp?.lastDate).toBe('2026-03-01');
+  });
+});
+
+describe('computeMovingAverage', () => {
+  it('calcula média móvel ignorando lacunas nulas e exige ao menos 2 pontos válidos', () => {
+    const res = computeMovingAverage([100, null, 98, 96, 94, 92], 4);
+    expect(res).toEqual([null, null, 99, 98, 97, 95]);
+  });
+});
+
+describe('computeWaistGoalProgress', () => {
+  it('calcula progresso abdominal normal, trava em 100% e trava em 0%', () => {
+    const half = computeWaistGoalProgress(120, 100, 110);
+    expect(half.eliminatedCm).toBe(10);
+    expect(half.remainingCm).toBe(10);
+    expect(half.progressPercent).toBe(50);
+    expect(half.goalReached).toBe(false);
+
+    const exceeded = computeWaistGoalProgress(120, 100, 96);
+    expect(exceeded.progressPercent).toBe(100);
+    expect(exceeded.remainingCm).toBe(0);
+    expect(exceeded.goalReached).toBe(true);
+    expect(exceeded.exceededByCm).toBe(4);
+
+    const above = computeWaistGoalProgress(120, 100, 123);
+    expect(above.progressPercent).toBe(0);
+    expect(above.goalReached).toBe(false);
+  });
+});
+
+describe('computeWhtr e computeWhtrHistory', () => {
+  it('calcula relação cintura/altura e classifica todas as faixas', () => {
+    expect(computeWhtr(68, 175)?.classification).toBe('Abaixo da faixa usual');
+    expect(computeWhtr(84, 175)?.classification).toBe('Faixa saudável (< 0,50)');
+    expect(computeWhtr(96, 175)?.classification).toBe('Atenção metabólica (0,50–0,59)');
+    expect(computeWhtr(112, 175)?.classification).toBe('Risco metabólico elevado (≥ 0,60)');
+  });
+
+  it('gera histórico de RCE apenas com registros abdominais', () => {
+    const list = [
+      makeMeasurement('1', '2026-01-01', 120, 100),
+      makeMeasurement('2', '2026-01-10', 118, null),
+      makeMeasurement('3', '2026-01-20', null, 90)
+    ];
+    expect(computeWhtrHistory(list, 200)).toEqual([
+      { date: '2026-01-01', waistCm: 100, rce: 0.5 },
+      { date: '2026-01-20', waistCm: 90, rce: 0.45 }
+    ]);
+  });
+});
+
+describe('computePeriodSummaries', () => {
+  it('agrupa registros por mês e por trimestre calculando variação contínua entre períodos', () => {
+    const list = [
+      makeMeasurement('1', '2026-01-05', 140, 125),
+      makeMeasurement('2', '2026-01-25', 137, 123),
+      makeMeasurement('3', '2026-02-15', 133, null),
+      makeMeasurement('4', '2026-04-10', 128, 118)
+    ];
+
+    const monthly = computePeriodSummaries(list, 'month');
+    expect(monthly.map((m) => m.label)).toEqual(['Abr/2026', 'Fev/2026', 'Jan/2026']);
+    expect(monthly[2]).toMatchObject({
+      recordCount: 2,
+      endWeightKg: 137,
+      weightDeltaKg: -3,
+      endWaistCm: 123,
+      waistDeltaCm: -2
+    });
+    expect(monthly[1]).toMatchObject({
+      endWeightKg: 133,
+      weightDeltaKg: -4,
+      endWaistCm: null,
+      waistDeltaCm: null
+    });
+    expect(monthly[0]).toMatchObject({
+      endWeightKg: 128,
+      weightDeltaKg: -5,
+      endWaistCm: 118,
+      waistDeltaCm: -5
+    });
+
+    const quarterly = computePeriodSummaries(list, 'quarter');
+    expect(quarterly.map((q) => q.label)).toEqual(['2º Tri 2026', '1º Tri 2026']);
+    expect(quarterly[1]).toMatchObject({
+      recordCount: 3,
+      endWeightKg: 133,
+      weightDeltaKg: -7,
+      endWaistCm: 123,
+      waistDeltaCm: -2
+    });
+    expect(quarterly[0]).toMatchObject({
+      recordCount: 1,
+      endWeightKg: 128,
+      weightDeltaKg: -5,
+      endWaistCm: 118,
+      waistDeltaCm: -5
+    });
   });
 });

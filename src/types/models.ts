@@ -8,6 +8,8 @@ export interface UserSettings {
   heightCm: number | null;
   initialWeightKg: number | null;
   targetWeightKg: number | null;
+  initialWaistCm: number | null;
+  targetWaistCm: number | null;
   startDate: string | null;
   onboardingCompleted: boolean;
   lastBackupAt: string | null;
@@ -37,6 +39,18 @@ export interface GoalProgress {
   isValidGoal: boolean;
 }
 
+export interface WaistGoalProgress {
+  initialWaist: number | null;
+  targetWaist: number | null;
+  currentWaist: number | null;
+  eliminatedCm: number | null;
+  remainingCm: number | null;
+  exceededByCm: number | null;
+  progressPercent: number | null;
+  goalReached: boolean;
+  isValidGoal: boolean;
+}
+
 export type BmiTone = 'neutral' | 'positive' | 'attention' | 'alert';
 
 export interface BmiResult {
@@ -49,6 +63,28 @@ export interface BmiHistoryPoint {
   date: string;
   weightKg: number;
   bmi: number;
+}
+
+export interface WhtrResult {
+  value: number;
+  classification: string;
+  tone: BmiTone;
+}
+
+export interface WhtrHistoryPoint {
+  date: string;
+  waistCm: number;
+  rce: number;
+}
+
+export interface PeriodSummaryRow {
+  key: string;
+  label: string;
+  recordCount: number;
+  endWeightKg: number | null;
+  weightDeltaKg: number | null;
+  endWaistCm: number | null;
+  waistDeltaCm: number | null;
 }
 
 export interface WeightInterval {
@@ -84,7 +120,9 @@ export interface AppStatistics {
   monthlyInsufficientReason: string | null;
   largestIntervalReduction: WeightInterval | null;
   goalProgress: GoalProgress;
+  waistGoalProgress: WaistGoalProgress;
   currentBmi: BmiResult | null;
+  currentWhtr: WhtrResult | null;
   weightRecordsCount: number;
   waistRecordsCount: number;
 }

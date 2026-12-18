@@ -10,6 +10,8 @@ export function createDefaultSettings(now = new Date().toISOString()): UserSetti
     heightCm: null,
     initialWeightKg: null,
     targetWeightKg: null,
+    initialWaistCm: null,
+    targetWaistCm: null,
     startDate: null,
     onboardingCompleted: false,
     lastBackupAt: null,

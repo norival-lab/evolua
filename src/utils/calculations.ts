@@ -4,14 +4,32 @@ import type {
   BmiResult,
   GoalProgress,
   Measurement,
+  PeriodSummaryRow,
   TimeRange,
   UserSettings,
+  WaistGoalProgress,
   WeighInVariation,
-  WeightInterval
+  WeightInterval,
+  WhtrHistoryPoint,
+  WhtrResult
 } from '../types/models';
 import { daysBetween, getRangeStartDate, getTodayLocalDate } from './dates';
 
 const DAYS_PER_MONTH = 30.4375;
+const MONTH_ABBR_PT = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez'
+];
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -37,71 +55,106 @@ export function sortMeasurementsDesc(list: Measurement[]): Measurement[] {
   });
 }
 
-export function computeGoalProgress(
-  initialWeight: number | null,
-  targetWeight: number | null,
-  currentWeight: number | null
-): GoalProgress {
+function computeLinearGoalProgress(
+  initial: number | null,
+  target: number | null,
+  current: number | null
+): {
+  eliminated: number | null;
+  remaining: number | null;
+  exceededBy: number | null;
+  progressPercent: number | null;
+  goalReached: boolean;
+  isValidGoal: boolean;
+} {
   if (
-    initialWeight === null ||
-    targetWeight === null ||
-    !Number.isFinite(initialWeight) ||
-    !Number.isFinite(targetWeight) ||
-    initialWeight <= targetWeight
+    initial === null ||
+    target === null ||
+    !Number.isFinite(initial) ||
+    !Number.isFinite(target) ||
+    initial <= target
   ) {
     return {
-      initialWeight,
-      targetWeight,
-      currentWeight,
-      eliminatedKg:
-        initialWeight !== null && currentWeight !== null
-          ? round2(initialWeight - currentWeight)
+      eliminated:
+        initial !== null && current !== null ? round2(initial - current) : null,
+      remaining:
+        target !== null && current !== null
+          ? round2(Math.max(0, current - target))
           : null,
-      remainingKg:
-        targetWeight !== null && currentWeight !== null
-          ? round2(Math.max(0, currentWeight - targetWeight))
-          : null,
-      exceededByKg: null,
+      exceededBy: null,
       progressPercent: null,
       goalReached: false,
       isValidGoal: false
     };
   }
 
-  if (currentWeight === null || !Number.isFinite(currentWeight)) {
+  if (current === null || !Number.isFinite(current)) {
     return {
-      initialWeight,
-      targetWeight,
-      currentWeight: null,
-      eliminatedKg: null,
-      remainingKg: null,
-      exceededByKg: null,
+      eliminated: null,
+      remaining: null,
+      exceededBy: null,
       progressPercent: null,
       goalReached: false,
       isValidGoal: true
     };
   }
 
-  const totalToLose = initialWeight - targetWeight;
-  const eliminatedKg = round2(initialWeight - currentWeight);
-  const rawRemaining = currentWeight - targetWeight;
-  const goalReached = currentWeight <= targetWeight;
-  const remainingKg = round2(Math.max(0, rawRemaining));
-  const exceededByKg = goalReached && rawRemaining < 0 ? round2(Math.abs(rawRemaining)) : null;
+  const totalToLose = initial - target;
+  const eliminated = round2(initial - current);
+  const rawRemaining = current - target;
+  const goalReached = current <= target;
+  const remaining = round2(Math.max(0, rawRemaining));
+  const exceededBy =
+    goalReached && rawRemaining < 0 ? round2(Math.abs(rawRemaining)) : null;
 
-  const rawPercent = (eliminatedKg / totalToLose) * 100;
-  const clampedPercent = round2(Math.min(100, Math.max(0, rawPercent)));
+  const rawPercent = (eliminated / totalToLose) * 100;
+  const progressPercent = round2(Math.min(100, Math.max(0, rawPercent)));
 
+  return {
+    eliminated,
+    remaining,
+    exceededBy,
+    progressPercent,
+    goalReached,
+    isValidGoal: true
+  };
+}
+
+export function computeGoalProgress(
+  initialWeight: number | null,
+  targetWeight: number | null,
+  currentWeight: number | null
+): GoalProgress {
+  const res = computeLinearGoalProgress(initialWeight, targetWeight, currentWeight);
   return {
     initialWeight,
     targetWeight,
     currentWeight,
-    eliminatedKg,
-    remainingKg,
-    exceededByKg,
-    progressPercent: clampedPercent,
-    goalReached,
-    isValidGoal: true
+    eliminatedKg: res.eliminated,
+    remainingKg: res.remaining,
+    exceededByKg: res.exceededBy,
+    progressPercent: res.progressPercent,
+    goalReached: res.goalReached,
+    isValidGoal: res.isValidGoal
+  };
+}
+
+export function computeWaistGoalProgress(
+  initialWaist: number | null,
+  targetWaist: number | null,
+  currentWaist: number | null
+): WaistGoalProgress {
+  const res = computeLinearGoalProgress(initialWaist, targetWaist, currentWaist);
+  return {
+    initialWaist,
+    targetWaist,
+    currentWaist,
+    eliminatedCm: res.eliminated,
+    remainingCm: res.remaining,
+    exceededByCm: res.exceededBy,
+    progressPercent: res.progressPercent,
+    goalReached: res.goalReached,
+    isValidGoal: res.isValidGoal
   };
 }
 
@@ -166,6 +219,200 @@ export function computeBmiHistory(
   return points;
 }
 
+export function computeWhtr(
+  waistCm: number | null,
+  heightCm: number | null
+): WhtrResult | null {
+  if (
+    waistCm === null ||
+    heightCm === null ||
+    !Number.isFinite(waistCm) ||
+    !Number.isFinite(heightCm) ||
+    waistCm <= 0 ||
+    heightCm <= 0
+  ) {
+    return null;
+  }
+
+  const value = round2(waistCm / heightCm);
+
+  if (value < 0.4) {
+    return { value, classification: 'Abaixo da faixa usual', tone: 'attention' };
+  }
+  if (value < 0.5) {
+    return { value, classification: 'Faixa saudável (< 0,50)', tone: 'positive' };
+  }
+  if (value < 0.6) {
+    return { value, classification: 'Atenção metabólica (0,50–0,59)', tone: 'attention' };
+  }
+  return { value, classification: 'Risco metabólico elevado (≥ 0,60)', tone: 'alert' };
+}
+
+export function computeWhtrHistory(
+  measurements: Measurement[],
+  heightCm: number | null
+): WhtrHistoryPoint[] {
+  if (heightCm === null || heightCm <= 0) {
+    return [];
+  }
+
+  const asc = sortMeasurementsAsc(measurements);
+  const points: WhtrHistoryPoint[] = [];
+
+  for (const item of asc) {
+    if (item.waistCm !== null && Number.isFinite(item.waistCm)) {
+      points.push({
+        date: item.date,
+        waistCm: item.waistCm,
+        rce: round2(item.waistCm / heightCm)
+      });
+    }
+  }
+
+  return points;
+}
+
+export function computeMovingAverage(
+  values: Array<number | null>,
+  windowSize = 4
+): Array<number | null> {
+  const result: Array<number | null> = [];
+  const recentNonNull: number[] = [];
+
+  for (const val of values) {
+    if (val === null || !Number.isFinite(val)) {
+      result.push(null);
+      continue;
+    }
+
+    recentNonNull.push(val);
+    if (recentNonNull.length > windowSize) {
+      recentNonNull.shift();
+    }
+
+    if (recentNonNull.length < 2) {
+      result.push(null);
+      continue;
+    }
+
+    const sum = recentNonNull.reduce((acc, cur) => acc + cur, 0);
+    result.push(round2(sum / recentNonNull.length));
+  }
+
+  return result;
+}
+
+export function computePeriodSummaries(
+  measurements: Measurement[],
+  granularity: 'month' | 'quarter'
+): PeriodSummaryRow[] {
+  const asc = sortMeasurementsAsc(measurements);
+  if (asc.length === 0) {
+    return [];
+  }
+
+  interface Bucket {
+    key: string;
+    label: string;
+    recordCount: number;
+    firstWeight: number | null;
+    endWeight: number | null;
+    weightCount: number;
+    firstWaist: number | null;
+    endWaist: number | null;
+    waistCount: number;
+  }
+
+  const buckets = new Map<string, Bucket>();
+
+  for (const item of asc) {
+    const yearStr = item.date.slice(0, 4);
+    const monthNum = Number(item.date.slice(5, 7));
+    if (!Number.isInteger(monthNum) || monthNum < 1 || monthNum > 12) {
+      continue;
+    }
+
+    let key: string;
+    let label: string;
+    if (granularity === 'month') {
+      key = item.date.slice(0, 7);
+      label = `${MONTH_ABBR_PT[monthNum - 1]}/${yearStr}`;
+    } else {
+      const quarter = Math.ceil(monthNum / 3);
+      key = `${yearStr}-Q${quarter}`;
+      label = `${quarter}º Tri ${yearStr}`;
+    }
+
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        label,
+        recordCount: 0,
+        firstWeight: null,
+        endWeight: null,
+        weightCount: 0,
+        firstWaist: null,
+        endWaist: null,
+        waistCount: 0
+      };
+      buckets.set(key, bucket);
+    }
+
+    bucket.recordCount += 1;
+
+    if (item.weightKg !== null && Number.isFinite(item.weightKg)) {
+      if (bucket.firstWeight === null) bucket.firstWeight = item.weightKg;
+      bucket.endWeight = item.weightKg;
+      bucket.weightCount += 1;
+    }
+
+    if (item.waistCm !== null && Number.isFinite(item.waistCm)) {
+      if (bucket.firstWaist === null) bucket.firstWaist = item.waistCm;
+      bucket.endWaist = item.waistCm;
+      bucket.waistCount += 1;
+    }
+  }
+
+  const rows: PeriodSummaryRow[] = [];
+  let prevEndWeight: number | null = null;
+  let prevEndWaist: number | null = null;
+
+  for (const bucket of buckets.values()) {
+    let weightDeltaKg: number | null = null;
+    if (bucket.endWeight !== null) {
+      if (prevEndWeight !== null) {
+        weightDeltaKg = round2(bucket.endWeight - prevEndWeight);
+      } else if (bucket.weightCount >= 2 && bucket.firstWeight !== null) {
+        weightDeltaKg = round2(bucket.endWeight - bucket.firstWeight);
+      }
+      prevEndWeight = bucket.endWeight;
+    }
+
+    let waistDeltaCm: number | null = null;
+    if (bucket.endWaist !== null) {
+      if (prevEndWaist !== null) {
+        waistDeltaCm = round2(bucket.endWaist - prevEndWaist);
+      } else if (bucket.waistCount >= 2 && bucket.firstWaist !== null) {
+        waistDeltaCm = round2(bucket.endWaist - bucket.firstWaist);
+      }
+      prevEndWaist = bucket.endWaist;
+    }
+
+    rows.push({
+      key: bucket.key,
+      label: bucket.label,
+      recordCount: bucket.recordCount,
+      endWeightKg: bucket.endWeight,
+      weightDeltaKg,
+      endWaistCm: bucket.endWaist,
+      waistDeltaCm
+    });
+  }
+
+  return rows.reverse();
+}
+
 export function computeStatistics(
   measurements: Measurement[],
   settings: UserSettings
@@ -189,7 +436,6 @@ export function computeStatistics(
   const currentWeight = lastWeightEntry ? lastWeightEntry.weightKg : null;
   const currentWeightDate = lastWeightEntry ? lastWeightEntry.date : null;
 
-  // Prefer explicit configured initial weight; otherwise use earliest recorded weight
   const initialWeight =
     settings.initialWeightKg !== null
       ? settings.initialWeightKg
@@ -224,12 +470,27 @@ export function computeStatistics(
 
   const currentWaist = lastWaistEntry ? lastWaistEntry.waistCm : null;
   const currentWaistDate = lastWaistEntry ? lastWaistEntry.date : null;
-  const initialWaist = firstWaistEntry ? firstWaistEntry.waistCm : null;
-  const initialWaistDate = firstWaistEntry ? firstWaistEntry.date : null;
 
+  const initialWaist =
+    settings.initialWaistCm !== null && settings.initialWaistCm !== undefined
+      ? settings.initialWaistCm
+      : firstWaistEntry
+        ? firstWaistEntry.waistCm
+        : null;
+  const initialWaistDate =
+    settings.initialWaistCm !== null && settings.initialWaistCm !== undefined
+      ? settings.startDate ?? (firstWaistEntry ? firstWaistEntry.date : null)
+      : firstWaistEntry
+        ? firstWaistEntry.date
+        : null;
+
+  const hasExplicitInitialWaist =
+    settings.initialWaistCm !== null && settings.initialWaistCm !== undefined;
   const waistTotalDiff =
-    firstWaistEntry && lastWaistEntry && waistEntries.length >= 2
-      ? round2(lastWaistEntry.waistCm - firstWaistEntry.waistCm)
+    initialWaist !== null &&
+    currentWaist !== null &&
+    (hasExplicitInitialWaist || waistEntries.length >= 2)
+      ? round2(currentWaist - initialWaist)
       : null;
 
   let averageLossPerWeighIn: number | null = null;
@@ -290,7 +551,14 @@ export function computeStatistics(
     currentWeight
   );
 
+  const waistGoalProgress = computeWaistGoalProgress(
+    initialWaist,
+    settings.targetWaistCm ?? null,
+    currentWaist
+  );
+
   const currentBmi = computeBmi(currentWeight, settings.heightCm);
+  const currentWhtr = computeWhtr(currentWaist, settings.heightCm);
 
   return {
     currentWeight,
@@ -311,7 +579,9 @@ export function computeStatistics(
     monthlyInsufficientReason,
     largestIntervalReduction,
     goalProgress,
+    waistGoalProgress,
     currentBmi,
+    currentWhtr,
     weightRecordsCount: weightEntries.length,
     waistRecordsCount: waistEntries.length
   };
