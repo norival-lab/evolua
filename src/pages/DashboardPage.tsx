@@ -1,0 +1,360 @@
+import { useMemo, useState } from 'react';
+import { Award, PlusCircle, ArrowRight } from 'lucide-react';
+import type { Measurement, TimeRange, UserSettings } from '../types/models';
+import { WeightChart } from '../components/WeightChart';
+import {
+  computeStatistics,
+  filterMeasurementsByRange
+} from '../utils/calculations';
+import { formatDateBR } from '../utils/dates';
+import {
+  formatCm,
+  formatKg,
+  formatNumberBR,
+  formatSignedCm,
+  formatSignedKg
+} from '../utils/format';
+
+interface DashboardPageProps {
+  settings: UserSettings;
+  measurements: Measurement[];
+  onGoToRegister: () => void;
+  onGoToEvolutionStats: () => void;
+  onGoToSettings: () => void;
+}
+
+const PERIOD_OPTIONS: Array<{ id: Exclude<TimeRange, 'custom'>; label: string }> = [
+  { id: '7d', label: '7D' },
+  { id: '30d', label: '30D' },
+  { id: '90d', label: '90D' },
+  { id: '6m', label: '6M' },
+  { id: '1y', label: '1A' },
+  { id: 'all', label: 'Tudo' }
+];
+
+export function DashboardPage({
+  settings,
+  measurements,
+  onGoToRegister,
+  onGoToEvolutionStats,
+  onGoToSettings
+}: DashboardPageProps) {
+  const [period, setPeriod] = useState<Exclude<TimeRange, 'custom'>>('90d');
+
+  const stats = useMemo(
+    () => computeStatistics(measurements, settings),
+    [measurements, settings]
+  );
+
+  const chartMeasurements = useMemo(
+    () => filterMeasurementsByRange(measurements, period),
+    [measurements, period]
+  );
+
+  const hasAnyRecord = measurements.length > 0;
+  const { goalProgress } = stats;
+
+  const weightDeltaTone =
+    stats.lastWeighInVariation === null
+      ? ''
+      : stats.lastWeighInVariation.deltaKg < 0
+        ? 'tone-positive'
+        : stats.lastWeighInVariation.deltaKg > 0
+          ? 'tone-attention'
+          : '';
+
+  const totalLostDisplay =
+    stats.totalWeightLost === null
+      ? '—'
+      : stats.totalWeightLost >= 0
+        ? `${formatNumberBR(stats.totalWeightLost, 1, 2)} kg`
+        : `+${formatNumberBR(Math.abs(stats.totalWeightLost), 1, 2)} kg`;
+
+  return (
+    <div className="form-stack">
+      {/* Resumo Principal */}
+      <section className="card">
+        <div className="section-header">
+          <span className="section-title">Situação atual</span>
+          {stats.currentWeightDate && (
+            <span className="metric-helper tabular-nums">
+              Última pesagem: {formatDateBR(stats.currentWeightDate)}
+            </span>
+          )}
+        </div>
+
+        <div className="grid-2">
+          <div className="field" style={{ gap: 4 }}>
+            <span className="metric-label">Peso atual</span>
+            <span className="metric-hero tabular-nums">
+              {formatKg(stats.currentWeight)}
+            </span>
+            <span className={`metric-helper tabular-nums ${weightDeltaTone}`}>
+              {stats.lastWeighInVariation
+                ? `${formatSignedKg(stats.lastWeighInVariation.deltaKg)} vs anterior`
+                : stats.currentWeight !== null
+                  ? 'Primeiro registro de peso'
+                  : 'Sem pesagens registradas'}
+            </span>
+          </div>
+
+          <div className="field" style={{ gap: 4 }}>
+            <span className="metric-label">Circunferência abdominal</span>
+            <span className="metric-hero tabular-nums" style={{ fontSize: '1.65rem' }}>
+              {formatCm(stats.currentWaist)}
+            </span>
+            <span className="metric-helper tabular-nums">
+              {stats.waistTotalDiff !== null
+                ? `${formatSignedCm(stats.waistTotalDiff)} desde o início`
+                : stats.currentWaistDate
+                  ? `Em ${formatDateBR(stats.currentWaistDate)}`
+                  : 'Sem medições registradas'}
+            </span>
+          </div>
+        </div>
+
+        {!hasAnyRecord && (
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={onGoToRegister}
+          >
+            <PlusCircle size={18} />
+            <span>Registrar primeira medição</span>
+          </button>
+        )}
+      </section>
+
+      {/* Meta e Progresso */}
+      <section className="card">
+        <div className="section-header">
+          <span className="section-title">Meta de peso</span>
+          {goalProgress.goalReached && (
+            <span className="badge badge-positive">
+              <Award size={14} />
+              <span>Meta atingida</span>
+            </span>
+          )}
+        </div>
+
+        {goalProgress.isValidGoal ? (
+          <>
+            <div className="grid-3">
+              <div className="stat-tile">
+                <span className="metric-label">Peso inicial</span>
+                <span className="metric-value tabular-nums">
+                  {formatKg(goalProgress.initialWeight)}
+                </span>
+              </div>
+              <div className="stat-tile">
+                <span className="metric-label">Peso desejado</span>
+                <span className="metric-value tabular-nums">
+                  {formatKg(goalProgress.targetWeight)}
+                </span>
+              </div>
+              <div className="stat-tile">
+                <span className="metric-label">
+                  {goalProgress.goalReached ? 'Além da meta' : 'Faltam'}
+                </span>
+                <span className="metric-value tabular-nums">
+                  {goalProgress.goalReached
+                    ? goalProgress.exceededByKg !== null
+                      ? formatKg(goalProgress.exceededByKg)
+                      : '0,0 kg'
+                    : formatKg(goalProgress.remainingKg)}
+                </span>
+              </div>
+            </div>
+
+            <div className="field" style={{ gap: 8 }}>
+              <div className="section-header">
+                <span className="metric-label">
+                  Progresso rumo à meta
+                </span>
+                <span className="metric-label tabular-nums tone-positive" style={{ fontWeight: 600 }}>
+                  {goalProgress.progressPercent !== null
+                    ? `${formatNumberBR(goalProgress.progressPercent, 0, 1)}%`
+                    : '—'}
+                </span>
+              </div>
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={goalProgress.progressPercent ?? 0}
+              >
+                <div
+                  className="progress-fill"
+                  style={{ width: `${goalProgress.progressPercent ?? 0}%` }}
+                />
+              </div>
+              <div className="section-header">
+                <span className="metric-helper tabular-nums">
+                  Eliminados:{' '}
+                  {goalProgress.eliminatedKg !== null
+                    ? `${formatNumberBR(goalProgress.eliminatedKg, 1, 2)} kg`
+                    : '—'}
+                </span>
+                {goalProgress.currentWeight === null && (
+                  <span className="metric-helper">
+                    Registre um peso atual para calcular
+                  </span>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="section-header" style={{ flexWrap: 'wrap' }}>
+            <p className="page-subtitle">
+              Defina seu peso inicial e peso desejado para acompanhar o percentual de progresso.
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onGoToSettings}
+            >
+              Configurar meta
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Gráfico Principal */}
+      <section className="card">
+        <div className="section-header" style={{ flexWrap: 'wrap' }}>
+          <span className="section-title">Evolução do peso</span>
+          <div className="chip-row" role="tablist" aria-label="Período do gráfico">
+            {PERIOD_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="tab"
+                aria-selected={period === opt.id}
+                className={`chip ${period === opt.id ? 'active' : ''}`}
+                onClick={() => setPeriod(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <WeightChart
+          measurements={chartMeasurements}
+          metric="weight"
+          style="area"
+          targetWeightKg={settings.targetWeightKg}
+          height={230}
+        />
+      </section>
+
+      {/* Outros Indicadores */}
+      <section className="card">
+        <span className="section-title">Indicadores de ritmo</span>
+        <div className="grid-2">
+          <div className="stat-tile">
+            <span className="metric-label">Total eliminado</span>
+            <span
+              className={`metric-value tabular-nums ${
+                stats.totalWeightLost !== null && stats.totalWeightLost > 0
+                  ? 'tone-positive'
+                  : ''
+              }`}
+            >
+              {totalLostDisplay}
+            </span>
+            <span className="metric-helper">
+              {stats.initialWeight !== null
+                ? `Início: ${formatKg(stats.initialWeight)}`
+                : 'Aguardando peso inicial'}
+            </span>
+          </div>
+
+          <div className="stat-tile">
+            <span className="metric-label">Diferença abdominal</span>
+            <span
+              className={`metric-value tabular-nums ${
+                stats.waistTotalDiff !== null && stats.waistTotalDiff < 0
+                  ? 'tone-positive'
+                  : ''
+              }`}
+            >
+              {formatSignedCm(stats.waistTotalDiff)}
+            </span>
+            <span className="metric-helper">
+              {stats.initialWaist !== null && stats.waistRecordsCount >= 2
+                ? `Primeira: ${formatCm(stats.initialWaist)}`
+                : 'Requer 2+ medições'}
+            </span>
+          </div>
+
+          <div className="stat-tile">
+            <span className="metric-label">Média semanal</span>
+            <span className="metric-value tabular-nums">
+              {stats.weeklyAverageLoss !== null
+                ? `${formatNumberBR(stats.weeklyAverageLoss, 2, 2)} kg/sem`
+                : '—'}
+            </span>
+            <span className="metric-helper">
+              {stats.weeklyAverageLoss !== null
+                ? 'Baseado nas datas reais'
+                : 'Dados insuficientes (7+ dias)'}
+            </span>
+          </div>
+
+          <div className="stat-tile">
+            <span className="metric-label">Média mensal</span>
+            <span className="metric-value tabular-nums">
+              {stats.monthlyAverageLoss !== null
+                ? `${formatNumberBR(stats.monthlyAverageLoss, 2, 2)} kg/mês`
+                : '—'}
+            </span>
+            <span className="metric-helper">
+              {stats.monthlyAverageLoss !== null
+                ? 'Baseado nas datas reais'
+                : 'Dados insuficientes (28+ dias)'}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* IMC Complementar */}
+      {stats.currentBmi && (
+        <section className="card">
+          <div className="section-header">
+            <div className="field" style={{ gap: 2 }}>
+              <span className="section-title">IMC (indicador complementar)</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 4 }}>
+                <span className="metric-value tabular-nums">
+                  {formatNumberBR(stats.currentBmi.value, 1, 1)}
+                </span>
+                <span
+                  className={`badge ${
+                    stats.currentBmi.tone === 'positive'
+                      ? 'badge-positive'
+                      : stats.currentBmi.tone === 'attention'
+                        ? 'badge-attention'
+                        : stats.currentBmi.tone === 'alert'
+                          ? 'badge-alert'
+                          : ''
+                  }`}
+                >
+                  {stats.currentBmi.classification}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onGoToEvolutionStats}
+            >
+              <span>Detalhes</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
