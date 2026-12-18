@@ -1,6 +1,6 @@
 # EVOLUA — Acompanhamento Pessoal de Emagrecimento
 
-Aplicativo web minimalista (PWA) em tema exclusivamente escuro para acompanhamento pessoal de peso corporal, circunferência abdominal, metas, estatísticas reais, IMC e fotografias de evolução — **100% local no dispositivo**, sem cadastro, servidores externos ou rastreamento.
+Aplicativo web minimalista (PWA) em tema exclusivamente escuro para acompanhamento pessoal de peso corporal, circunferência abdominal, metas, estatísticas reais e IMC — **100% local no dispositivo**, sem cadastro, servidores externos ou rastreamento.
 
 ## Tecnologias
 
@@ -35,7 +35,7 @@ npm.cmd run preview
 
 O repositório inclui o workflow [deploy.yml](.github/workflows/deploy.yml) para publicar o aplicativo automaticamente em HTTPS a cada `push` na branch `main`, com suporte automático a atualizações no PWA instalado no Android (sem apagar os dados salvos no IndexedDB).
 
-1. Crie um repositório **público** vazio no GitHub (ex.: `evolua`). Seus dados e fotos continuam 100% privados no navegador do celular.
+1. Crie um repositório **público** vazio no GitHub (ex.: `evolua`). Seus dados continuam 100% privados no navegador do celular.
 2. Envie este projeto para a branch `main`.
 3. No GitHub, acesse **Settings → Pages → Build and deployment** e selecione **Source: GitHub Actions**.
 4. Após concluir o primeiro workflow em **Actions**, o EVOLUA ficará disponível em `https://<seu-usuario>.github.io/<nome-do-repositorio>/`.
@@ -52,12 +52,12 @@ Para que o Android permita a instalação completa do PWA com funcionamento offl
 
 ## Como fazer backup e restauração
 
-Como todos os dados e fotografias ficam armazenados localmente no IndexedDB do navegador, é altamente recomendável manter backups regulares fora do aparelho.
+Como todos os dados ficam armazenados localmente no IndexedDB do navegador, é altamente recomendável manter backups regulares fora do aparelho.
 
 ### Exportar backup completo (`.zip`)
 1. Toque no ícone de **Configurações** (engrenagem no canto superior direito).
 2. Toque em **"Exportar backup completo (.zip)"**.
-3. Salve o arquivo `.zip` gerado em um local seguro (nuvem pessoal, computador ou cartão). Ele inclui configurações, altura, meta, todos os registros, observações, fotografias originais otimizadas e assinaturas SHA-256 de integridade.
+3. Salve o arquivo `.zip` gerado em um local seguro (nuvem pessoal, computador ou cartão). Ele inclui configurações, altura, meta, todos os registros, observações e assinatura SHA-256 de integridade.
 
 ### Exportar planilha (`.csv`)
 1. Em **Configurações**, toque em **"Exportar registros em CSV (Excel)"**.

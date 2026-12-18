@@ -2,9 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EvoluaDatabase } from '../db/database';
 import {
   addMeasurement,
-  addPhoto,
   deleteMeasurement,
-  deletePhoto,
   getMeasurementsByDate,
   getOrInitSettings,
   mergeMeasurementIntoExisting,
@@ -91,25 +89,10 @@ describe('Repositório IndexedDB (Dexie)', () => {
     expect(await testDb.measurements.count()).toBe(2);
   });
 
-  it('persiste registros e fotografias após fechar e reabrir o banco IndexedDB', async () => {
+  it('persiste configurações e registros após fechar e reabrir o banco IndexedDB', async () => {
     await updateSettings({ onboardingCompleted: true, heightCm: 180 }, testDb);
     await addMeasurement(
       { date: '2026-04-04', weightKg: 126.4, waistCm: 114.2, notes: 'Persistência' },
-      testDb
-    );
-
-    const imgBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' });
-    const photo = await addPhoto(
-      {
-        date: '2026-04-04',
-        notes: 'Frente',
-        mimeType: 'image/webp',
-        width: 800,
-        height: 1000,
-        sizeBytes: 4,
-        imageBlob: imgBlob,
-        thumbnailBlob: imgBlob
-      },
       testDb
     );
 
@@ -118,16 +101,11 @@ describe('Repositório IndexedDB (Dexie)', () => {
     const reopened = new EvoluaDatabase(dbName);
     const settings = await reopened.settings.get('profile');
     const records = await reopened.measurements.toArray();
-    const photos = await reopened.photos.toArray();
 
     expect(settings?.heightCm).toBe(180);
     expect(records).toHaveLength(1);
     expect(records[0].weightKg).toBe(126.4);
-    expect(photos).toHaveLength(1);
-    expect(photos[0].id).toBe(photo.id);
 
-    await deletePhoto(photo.id, reopened);
-    expect(await reopened.photos.count()).toBe(0);
     reopened.close();
   });
 });

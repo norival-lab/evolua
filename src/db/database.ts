@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Measurement, ProgressPhoto, UserSettings } from '../types/models';
+import type { Measurement, UserSettings } from '../types/models';
 
 export const SETTINGS_ID = 'profile' as const;
 
@@ -21,7 +21,6 @@ export function createDefaultSettings(now = new Date().toISOString()): UserSetti
 export class EvoluaDatabase extends Dexie {
   settings!: Table<UserSettings, 'profile'>;
   measurements!: Table<Measurement, string>;
-  photos!: Table<ProgressPhoto, string>;
 
   constructor(name = 'evolua_db') {
     super(name);
@@ -29,6 +28,11 @@ export class EvoluaDatabase extends Dexie {
       settings: 'id',
       measurements: 'id, date, createdAt',
       photos: 'id, date, createdAt'
+    });
+    this.version(2).stores({
+      settings: 'id',
+      measurements: 'id, date, createdAt',
+      photos: null
     });
   }
 }

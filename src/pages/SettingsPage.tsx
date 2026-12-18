@@ -3,7 +3,6 @@ import { Download, FileSpreadsheet, ShieldCheck, Upload } from 'lucide-react';
 import type {
   BackupValidationResult,
   Measurement,
-  ProgressPhoto,
   UserSettings
 } from '../types/models';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -29,14 +28,12 @@ import {
 interface SettingsPageProps {
   settings: UserSettings;
   measurements: Measurement[];
-  photos: ProgressPhoto[];
   onNotify: (text: string, tone?: 'positive' | 'danger' | 'neutral') => void;
 }
 
 export function SettingsPage({
   settings,
   measurements,
-  photos,
   onNotify
 }: SettingsPageProps) {
   const [appName, setAppName] = useState(settings.appName);
@@ -90,7 +87,7 @@ export function SettingsPage({
 
   useEffect(() => {
     void getStorageEstimate().then(setStorageInfo);
-  }, [measurements.length, photos.length]);
+  }, [measurements.length]);
 
   async function handleSaveProfile(e: FormEvent) {
     e.preventDefault();
@@ -188,7 +185,7 @@ export function SettingsPage({
   async function handleExportBackup() {
     setExportingZip(true);
     try {
-      const zipBlob = await createFullBackupZip(settings, measurements, photos);
+      const zipBlob = await createFullBackupZip(settings, measurements);
       const nowIso = new Date().toISOString();
       await updateSettings({ lastBackupAt: nowIso });
       downloadBlob(zipBlob, `evolua-backup-${getTodayLocalDate()}.zip`);
@@ -403,15 +400,9 @@ export function SettingsPage({
           <span className="section-title">Privacidade e armazenamento local</span>
         </div>
 
-        <div className="grid-2">
-          <div className="stat-tile">
-            <span className="metric-label">Registros salvos</span>
-            <span className="metric-value tabular-nums">{measurements.length}</span>
-          </div>
-          <div className="stat-tile">
-            <span className="metric-label">Fotografias salvas</span>
-            <span className="metric-value tabular-nums">{photos.length}</span>
-          </div>
+        <div className="stat-tile">
+          <span className="metric-label">Registros salvos</span>
+          <span className="metric-value tabular-nums">{measurements.length}</span>
         </div>
 
         {storageInfo.usageBytes !== null && (
@@ -424,14 +415,14 @@ export function SettingsPage({
         )}
 
         <p className="metric-helper">
-          O EVOLUA funciona 100% offline, sem contas, sem rastreamento e sem envio de medições ou fotografias para servidores externos.
+          O EVOLUA funciona 100% offline, sem contas, sem rastreamento e sem envio de medições para servidores externos.
         </p>
       </section>
 
       <ConfirmModal
         open={pendingRestore !== null}
         title="Confirmar restauração de backup"
-        description="Esta ação substituirá os registros, fotografias e configurações atuais pelos dados do backup selecionado."
+        description="Esta ação substituirá os registros e configurações atuais pelos dados do backup selecionado."
         confirmLabel="Substituir e restaurar"
         danger={true}
         busy={restoring}
@@ -449,9 +440,6 @@ export function SettingsPage({
             </div>
             <div>
               <strong>Medições:</strong> {pendingRestore.summary.measurementCount}
-            </div>
-            <div>
-              <strong>Fotografias:</strong> {pendingRestore.summary.photoCount}
             </div>
             <div className="tone-positive">
               Integridade verificada (assinatura SHA-256 válida).

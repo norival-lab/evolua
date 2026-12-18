@@ -14,21 +14,12 @@ export function useEvoluaData() {
     const all = await db.measurements.toArray();
     return sortMeasurementsDesc(all);
   }, []);
-  const photos = useLiveQuery(async () => {
-    const all = await db.photos.toArray();
-    return [...all].sort((a, b) => {
-      const diff = a.date.localeCompare(b.date);
-      return diff !== 0 ? diff : a.createdAt.localeCompare(b.createdAt);
-    });
-  }, []);
 
-  const isLoading =
-    settings === undefined || measurements === undefined || photos === undefined;
+  const isLoading = settings === undefined || measurements === undefined;
 
   return {
     settings: settings ?? null,
     measurements: measurements ?? [],
-    photos: photos ?? [],
     isLoading
   };
 }

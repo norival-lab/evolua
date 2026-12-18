@@ -1,4 +1,4 @@
-import type { Measurement, ProgressPhoto, UserSettings } from '../types/models';
+import type { Measurement, UserSettings } from '../types/models';
 import { createDefaultSettings, db, EvoluaDatabase, SETTINGS_ID } from './database';
 import { generateId } from '../utils/id';
 
@@ -20,7 +20,7 @@ export function mapStorageError(err: unknown, fallbackMessage: string): StorageE
   const domErr = err as { name?: string; message?: string } | null;
   if (domErr?.name === 'QuotaExceededError') {
     return new StorageError(
-      'O armazenamento do dispositivo atingiu o limite disponível. Exporte um backup completo e remova fotografias antigas para liberar espaço.',
+      'O armazenamento do dispositivo atingiu o limite disponível. Exporte um backup completo antes de liberar espaço no navegador.',
       err
     );
   }
@@ -211,54 +211,6 @@ export async function deleteMeasurement(
     await database.measurements.delete(id);
   } catch (err) {
     throw mapStorageError(err, 'Não foi possível excluir o registro.');
-  }
-}
-
-export interface PhotoInput {
-  date: string;
-  notes?: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  imageBlob: Blob;
-  thumbnailBlob: Blob;
-}
-
-export async function addPhoto(
-  input: PhotoInput,
-  database: EvoluaDatabase = db
-): Promise<ProgressPhoto> {
-  try {
-    const now = new Date().toISOString();
-    const record: ProgressPhoto = {
-      id: generateId(),
-      date: input.date,
-      notes: (input.notes ?? '').trim(),
-      mimeType: input.mimeType,
-      width: input.width,
-      height: input.height,
-      sizeBytes: input.sizeBytes,
-      imageBlob: input.imageBlob,
-      thumbnailBlob: input.thumbnailBlob,
-      createdAt: now,
-      updatedAt: now
-    };
-    await database.photos.add(record);
-    return record;
-  } catch (err) {
-    throw mapStorageError(err, 'Não foi possível salvar a fotografia localmente.');
-  }
-}
-
-export async function deletePhoto(
-  id: string,
-  database: EvoluaDatabase = db
-): Promise<void> {
-  try {
-    await database.photos.delete(id);
-  } catch (err) {
-    throw mapStorageError(err, 'Não foi possível excluir a fotografia.');
   }
 }
 

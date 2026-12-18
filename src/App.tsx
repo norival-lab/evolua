@@ -11,7 +11,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export function App() {
-  const { settings, measurements, photos, isLoading } = useEvoluaData();
+  const { settings, measurements, isLoading } = useEvoluaData();
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [evolutionSubTab, setEvolutionSubTab] = useState<EvolutionSubTab>('charts');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -80,7 +80,6 @@ export function App() {
           <SettingsPage
             settings={settings}
             measurements={measurements}
-            photos={photos}
             onNotify={showToast}
           />
         ) : activeTab === 'dashboard' ? (
@@ -103,9 +102,7 @@ export function App() {
           <EvolutionPage
             settings={settings}
             measurements={measurements}
-            photos={photos}
             initialSubTab={evolutionSubTab}
-            onNotify={showToast}
           />
         ) : (
           <HistoryPage measurements={measurements} onNotify={showToast} />

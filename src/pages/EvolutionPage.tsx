@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { Camera, Columns2, Grid, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CartesianGrid,
   Line,
@@ -13,14 +12,10 @@ import type {
   ChartMetric,
   ChartStyle,
   Measurement,
-  ProgressPhoto,
   TimeRange,
   UserSettings
 } from '../types/models';
-import { ConfirmModal } from '../components/ConfirmModal';
 import { WeightChart } from '../components/WeightChart';
-import { addPhoto, deletePhoto } from '../db/repository';
-import { useBlobUrl } from '../hooks/useBlobUrl';
 import {
   computeBmiHistory,
   computePeriodComparison,
@@ -28,31 +23,21 @@ import {
   filterMeasurementsByRange,
   sortMeasurementsAsc
 } from '../utils/calculations';
+import { formatDateBR, formatShortDateBR, getTodayLocalDate } from '../utils/dates';
 import {
-  daysBetween,
-  formatDateBR,
-  formatShortDateBR,
-  getTodayLocalDate,
-  isValidYmd
-} from '../utils/dates';
-import {
-  formatBytes,
   formatCm,
   formatKg,
   formatNumberBR,
   formatSignedCm,
   formatSignedKg
 } from '../utils/format';
-import { processProgressPhoto } from '../utils/image';
 
-export type EvolutionSubTab = 'charts' | 'stats' | 'photos';
+export type EvolutionSubTab = 'charts' | 'stats';
 
 interface EvolutionPageProps {
   settings: UserSettings;
   measurements: Measurement[];
-  photos: ProgressPhoto[];
   initialSubTab?: EvolutionSubTab;
-  onNotify: (text: string, tone?: 'positive' | 'danger' | 'neutral') => void;
 }
 
 const CHART_METRICS: Array<{ id: ChartMetric; label: string }> = [
@@ -78,233 +63,10 @@ const TIME_RANGES: Array<{ id: TimeRange; label: string }> = [
   { id: 'custom', label: 'Personalizado' }
 ];
 
-function PhotoThumbCard({
-  photo,
-  onSelect
-}: {
-  photo: ProgressPhoto;
-  onSelect: (photo: ProgressPhoto) => void;
-}) {
-  const thumbUrl = useBlobUrl(photo.thumbnailBlob);
-  return (
-    <button
-      type="button"
-      className="photo-card"
-      onClick={() => onSelect(photo)}
-    >
-      <div className="photo-thumb-wrap">
-        {thumbUrl && (
-          <img
-            src={thumbUrl}
-            alt={`Evolução em ${formatDateBR(photo.date)}`}
-            className="photo-thumb"
-            loading="lazy"
-          />
-        )}
-      </div>
-      <div className="photo-meta">
-        <span className="history-date tabular-nums" style={{ fontSize: '0.8rem' }}>
-          {formatDateBR(photo.date)}
-        </span>
-        {photo.notes && (
-          <span
-            className="metric-helper"
-            style={{
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            {photo.notes}
-          </span>
-        )}
-      </div>
-    </button>
-  );
-}
-
-function findMatchingOrNearestMeasurement(
-  measurements: Measurement[],
-  targetDate: string
-): Measurement | null {
-  if (measurements.length === 0) return null;
-  const exact = measurements.find((m) => m.date === targetDate);
-  if (exact) return exact;
-
-  let closest: Measurement | null = null;
-  let bestDiff = Number.POSITIVE_INFINITY;
-  for (const m of measurements) {
-    const diff = Math.abs(daysBetween(m.date, targetDate));
-    if (diff <= 7 && diff < bestDiff) {
-      bestDiff = diff;
-      closest = m;
-    }
-  }
-  return closest;
-}
-
-function ComparePhotoSlot({
-  label,
-  photos,
-  selectedId,
-  onChangeId,
-  measurements
-}: {
-  label: string;
-  photos: ProgressPhoto[];
-  selectedId: string;
-  onChangeId: (id: string) => void;
-  measurements: Measurement[];
-}) {
-  const selectedPhoto = photos.find((p) => p.id === selectedId) ?? null;
-  const imgUrl = useBlobUrl(selectedPhoto?.imageBlob);
-  const contextMeasurement = selectedPhoto
-    ? findMatchingOrNearestMeasurement(measurements, selectedPhoto.date)
-    : null;
-
-  return (
-    <div className="compare-slot">
-      <div style={{ padding: 8, borderBottom: '1px solid var(--border-subtle)' }}>
-        <label className="metric-label" style={{ display: 'block', marginBottom: 4 }}>
-          {label}
-        </label>
-        <select
-          className="input tabular-nums"
-          style={{ minHeight: 38, padding: '6px 8px', fontSize: '0.82rem' }}
-          value={selectedId}
-          onChange={(e) => onChangeId(e.target.value)}
-        >
-          {photos.map((p) => (
-            <option key={p.id} value={p.id}>
-              {formatDateBR(p.date)}
-              {p.notes ? ` — ${p.notes.slice(0, 18)}` : ''}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="compare-img-wrap">
-        {imgUrl ? (
-          <img
-            src={imgUrl}
-            alt={selectedPhoto ? `Foto de ${formatDateBR(selectedPhoto.date)}` : label}
-            className="compare-img"
-          />
-        ) : (
-          <div className="empty-state">Selecione uma data</div>
-        )}
-      </div>
-
-      {selectedPhoto && (
-        <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span className="history-date tabular-nums" style={{ fontSize: '0.82rem' }}>
-            {formatDateBR(selectedPhoto.date)}
-          </span>
-          {contextMeasurement && (
-            <span className="metric-helper tabular-nums">
-              {contextMeasurement.date === selectedPhoto.date
-                ? ''
-                : `Próx. (${formatShortDateBR(contextMeasurement.date)}): `}
-              {contextMeasurement.weightKg !== null
-                ? formatKg(contextMeasurement.weightKg)
-                : ''}
-              {contextMeasurement.weightKg !== null && contextMeasurement.waistCm !== null
-                ? ' · '
-                : ''}
-              {contextMeasurement.waistCm !== null
-                ? formatCm(contextMeasurement.waistCm)
-                : ''}
-            </span>
-          )}
-          {selectedPhoto.notes && (
-            <span className="metric-helper">{selectedPhoto.notes}</span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PhotoLightbox({
-  photo,
-  onClose,
-  onRequestDelete
-}: {
-  photo: ProgressPhoto | null;
-  onClose: () => void;
-  onRequestDelete: (photo: ProgressPhoto) => void;
-}) {
-  const fullUrl = useBlobUrl(photo?.imageBlob);
-  if (!photo) return null;
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Visualizar fotografia"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal-panel" style={{ maxWidth: 540 }}>
-        <div className="section-header">
-          <span className="history-date tabular-nums">{formatDateBR(photo.date)}</span>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Fechar visualização"
-            onClick={onClose}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        <div
-          style={{
-            background: '#0b0d0f',
-            borderRadius: 'var(--radius-md)',
-            overflow: 'hidden',
-            maxHeight: '60dvh',
-            display: 'flex',
-            justifyContent: 'center'
-          }}
-        >
-          {fullUrl && (
-            <img
-              src={fullUrl}
-              alt={`Registro corporal de ${formatDateBR(photo.date)}`}
-              style={{ maxHeight: '60dvh', width: 'auto', objectFit: 'contain' }}
-            />
-          )}
-        </div>
-
-        {photo.notes && <p className="history-notes">{photo.notes}</p>}
-
-        <div className="section-header">
-          <span className="metric-helper tabular-nums">
-            {photo.width}×{photo.height} px · {formatBytes(photo.sizeBytes)}
-          </span>
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            onClick={() => onRequestDelete(photo)}
-          >
-            <Trash2 size={15} />
-            <span>Excluir</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function EvolutionPage({
   settings,
   measurements,
-  photos,
-  initialSubTab = 'charts',
-  onNotify
+  initialSubTab = 'charts'
 }: EvolutionPageProps) {
   const [subTab, setSubTab] = useState<EvolutionSubTab>(initialSubTab);
 
@@ -318,34 +80,6 @@ export function EvolutionPage({
   const [range, setRange] = useState<TimeRange>('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState(getTodayLocalDate());
-
-  // Photos State
-  const [photoMode, setPhotoMode] = useState<'gallery' | 'compare'>('gallery');
-  const [photoDate, setPhotoDate] = useState(getTodayLocalDate());
-  const [photoNotes, setPhotoNotes] = useState('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [lightboxPhoto, setLightboxPhoto] = useState<ProgressPhoto | null>(null);
-  const [photoToDelete, setPhotoToDelete] = useState<ProgressPhoto | null>(null);
-  const [deletingPhoto, setDeletingPhoto] = useState(false);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [compareA, setCompareA] = useState<string>('');
-  const [compareB, setCompareB] = useState<string>('');
-
-  useEffect(() => {
-    if (photos.length === 0) {
-      setCompareA('');
-      setCompareB('');
-      return;
-    }
-    if (!photos.some((p) => p.id === compareA)) {
-      setCompareA(photos[0].id);
-    }
-    if (!photos.some((p) => p.id === compareB)) {
-      setCompareB(photos[photos.length - 1].id);
-    }
-  }, [photos, compareA, compareB]);
 
   const stats = useMemo(
     () => computeStatistics(measurements, settings),
@@ -377,73 +111,6 @@ export function EvolutionPage({
     }));
   }, [measurements, settings.heightCm]);
 
-  const photoCompareSpanDays = useMemo(() => {
-    const pA = photos.find((p) => p.id === compareA);
-    const pB = photos.find((p) => p.id === compareB);
-    if (!pA || !pB) return null;
-    return Math.abs(daysBetween(pA.date, pB.date));
-  }, [photos, compareA, compareB]);
-
-  function handleSelectPhotoFile(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    setSelectedFile(file);
-  }
-
-  async function handleSavePhoto() {
-    if (!selectedFile) {
-      onNotify('Escolha uma fotografia da galeria antes de salvar.', 'danger');
-      return;
-    }
-    if (!isValidYmd(photoDate)) {
-      onNotify('Informe uma data válida para a fotografia.', 'danger');
-      return;
-    }
-
-    setUploadingPhoto(true);
-    try {
-      const processed = await processProgressPhoto(selectedFile);
-      await addPhoto({
-        date: photoDate,
-        notes: photoNotes.trim(),
-        ...processed
-      });
-      setSelectedFile(null);
-      setPhotoNotes('');
-      if (photoInputRef.current) {
-        photoInputRef.current.value = '';
-      }
-      onNotify('Fotografia salva localmente.', 'positive');
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Erro ao processar fotografia.',
-        'danger'
-      );
-    } finally {
-      setUploadingPhoto(false);
-    }
-  }
-
-  async function handleConfirmDeletePhoto() {
-    if (!photoToDelete) return;
-    setDeletingPhoto(true);
-    try {
-      await deletePhoto(photoToDelete.id);
-      if (lightboxPhoto?.id === photoToDelete.id) {
-        setLightboxPhoto(null);
-      }
-      setPhotoToDelete(null);
-      onNotify('Fotografia excluída.', 'neutral');
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Erro ao excluir fotografia.',
-        'danger'
-      );
-    } finally {
-      setDeletingPhoto(false);
-    }
-  }
-
-  // Earliest weight recorded for strict initial-vs-current reference
   const ascWeights = useMemo(
     () => sortMeasurementsAsc(measurements).filter((m) => m.weightKg !== null),
     [measurements]
@@ -469,15 +136,6 @@ export function EvolutionPage({
           onClick={() => setSubTab('stats')}
         >
           Estatísticas & IMC
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={subTab === 'photos'}
-          className={`segmented-item ${subTab === 'photos' ? 'active' : ''}`}
-          onClick={() => setSubTab('photos')}
-        >
-          Fotos
         </button>
       </div>
 
@@ -871,182 +529,6 @@ export function EvolutionPage({
           </section>
         </div>
       )}
-
-      {/* ABA FOTOS */}
-      {subTab === 'photos' && (
-        <div className="form-stack">
-          <section className="card">
-            <div className="section-header">
-              <span className="section-title">Adicionar fotografia</span>
-              <span className="metric-helper">Armazenada apenas no aparelho</span>
-            </div>
-
-            <div className="grid-2">
-              <div className="field">
-                <label className="field-label" htmlFor="photo-date-input">
-                  Data da foto
-                </label>
-                <input
-                  id="photo-date-input"
-                  type="date"
-                  className="input tabular-nums"
-                  value={photoDate}
-                  onChange={(e) => setPhotoDate(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="photo-file-input">
-                  Imagem da galeria
-                </label>
-                <input
-                  ref={photoInputRef}
-                  id="photo-file-input"
-                  type="file"
-                  accept="image/*"
-                  className="visually-hidden"
-                  onChange={handleSelectPhotoFile}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ minHeight: 46 }}
-                  onClick={() => photoInputRef.current?.click()}
-                >
-                  <Camera size={17} />
-                  <span>{selectedFile ? 'Trocar imagem' : 'Escolher imagem'}</span>
-                </button>
-              </div>
-            </div>
-
-            {selectedFile && (
-              <div className="metric-helper">
-                Selecionada: <strong>{selectedFile.name}</strong> ({formatBytes(selectedFile.size)})
-              </div>
-            )}
-
-            <div className="field">
-              <label className="field-label" htmlFor="photo-notes-input">
-                <span>Observações</span>
-                <span className="field-unit">Opcional</span>
-              </label>
-              <input
-                id="photo-notes-input"
-                type="text"
-                className="input"
-                placeholder="Ex.: Frente, perfil, iluminação natural..."
-                value={photoNotes}
-                onChange={(e) => setPhotoNotes(e.target.value)}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!selectedFile || uploadingPhoto}
-              onClick={() => void handleSavePhoto()}
-            >
-              {uploadingPhoto ? 'Otimizando e salvando...' : 'Salvar fotografia'}
-            </button>
-          </section>
-
-          <section className="card">
-            <div className="section-header">
-              <span className="section-title">
-                Registros fotográficos ({photos.length})
-              </span>
-              <div className="chip-row">
-                <button
-                  type="button"
-                  className={`chip ${photoMode === 'gallery' ? 'active' : ''}`}
-                  onClick={() => setPhotoMode('gallery')}
-                >
-                  <Grid size={13} style={{ marginRight: 4, verticalAlign: '-2px' }} />
-                  Galeria
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${photoMode === 'compare' ? 'active' : ''}`}
-                  onClick={() => setPhotoMode('compare')}
-                >
-                  <Columns2 size={13} style={{ marginRight: 4, verticalAlign: '-2px' }} />
-                  Comparar
-                </button>
-              </div>
-            </div>
-
-            {photos.length === 0 ? (
-              <div className="empty-state">
-                <p className="page-subtitle">
-                  Nenhuma fotografia registrada ainda. Adicione fotos ao longo do acompanhamento para comparar sua evolução visual.
-                </p>
-              </div>
-            ) : photoMode === 'gallery' ? (
-              <div className="photo-grid">
-                {photos.map((photo) => (
-                  <PhotoThumbCard
-                    key={photo.id}
-                    photo={photo}
-                    onSelect={setLightboxPhoto}
-                  />
-                ))}
-              </div>
-            ) : photos.length < 2 ? (
-              <div className="empty-state">
-                <p className="page-subtitle">
-                  Adicione pelo menos 2 fotografias para comparar lado a lado.
-                </p>
-              </div>
-            ) : (
-              <div className="form-stack" style={{ gap: 12 }}>
-                {photoCompareSpanDays !== null && (
-                  <div className="metric-helper tabular-nums">
-                    Diferença entre as datas selecionadas:{' '}
-                    <strong>{photoCompareSpanDays} dia(s)</strong>
-                  </div>
-                )}
-                <div className="compare-grid">
-                  <ComparePhotoSlot
-                    label="Primeira data"
-                    photos={photos}
-                    selectedId={compareA}
-                    onChangeId={setCompareA}
-                    measurements={measurements}
-                  />
-                  <ComparePhotoSlot
-                    label="Segunda data"
-                    photos={photos}
-                    selectedId={compareB}
-                    onChangeId={setCompareB}
-                    measurements={measurements}
-                  />
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-
-      <PhotoLightbox
-        photo={lightboxPhoto}
-        onClose={() => setLightboxPhoto(null)}
-        onRequestDelete={(photo) => setPhotoToDelete(photo)}
-      />
-
-      <ConfirmModal
-        open={photoToDelete !== null}
-        title="Excluir fotografia"
-        description={
-          photoToDelete
-            ? `Tem certeza que deseja excluir a fotografia de ${formatDateBR(photoToDelete.date)}? Esta ação não pode ser desfeita.`
-            : undefined
-        }
-        confirmLabel="Excluir fotografia"
-        danger={true}
-        busy={deletingPhoto}
-        onConfirm={() => void handleConfirmDeletePhoto()}
-        onCancel={() => setPhotoToDelete(null)}
-      />
     </div>
   );
 }

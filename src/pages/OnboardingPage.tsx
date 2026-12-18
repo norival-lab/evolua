@@ -319,9 +319,6 @@ export function OnboardingPage({ settings, onCompleted }: OnboardingPageProps) {
               {pendingRestore.summary.measurementCount}
             </div>
             <div>
-              <strong>Fotografias:</strong> {pendingRestore.summary.photoCount}
-            </div>
-            <div>
               <strong>Configurações e meta:</strong> Incluídas
             </div>
           </div>

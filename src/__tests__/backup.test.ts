@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EvoluaDatabase } from '../db/database';
 import {
   addMeasurement,
-  addPhoto,
   getOrInitSettings,
   updateSettings
 } from '../db/repository';
@@ -68,7 +67,7 @@ describe('Exportação CSV', () => {
 });
 
 describe('Backup completo ZIP e restauração validada', () => {
-  it('exporta, valida integridade SHA-256 e restaura configurações, medições e fotos', async () => {
+  it('exporta, valida integridade SHA-256 e restaura configurações e medições', async () => {
     const settings = await updateSettings(
       {
         appName: 'EVOLUA Pessoal',
@@ -90,25 +89,8 @@ describe('Backup completo ZIP e restauração validada', () => {
       dbA
     );
 
-    const fakePhotoBytes = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]);
-    const photoBlob = new Blob([fakePhotoBytes], { type: 'image/webp' });
-    await addPhoto(
-      {
-        date: '2026-01-01',
-        notes: 'Foto inicial',
-        mimeType: 'image/webp',
-        width: 640,
-        height: 853,
-        sizeBytes: fakePhotoBytes.byteLength,
-        imageBlob: photoBlob,
-        thumbnailBlob: photoBlob
-      },
-      dbA
-    );
-
     const measurementsA = await dbA.measurements.toArray();
-    const photosA = await dbA.photos.toArray();
-    const zipBlob = await createFullBackupZip(settings, measurementsA, photosA);
+    const zipBlob = await createFullBackupZip(settings, measurementsA);
     const zipBytes = await readBlobAsUint8Array(zipBlob);
 
     const validation = await validateBackupZip(zipBytes);
@@ -116,20 +98,15 @@ describe('Backup completo ZIP e restauração validada', () => {
     if (!validation.valid) return;
 
     expect(validation.summary.measurementCount).toBe(2);
-    expect(validation.summary.photoCount).toBe(1);
 
     await restoreValidatedBackup(validation.payload, dbB);
 
     const restoredSettings = await getOrInitSettings(dbB);
     const restoredMeasurements = await dbB.measurements.toArray();
-    const restoredPhotos = await dbB.photos.toArray();
 
     expect(restoredSettings.appName).toBe('EVOLUA Pessoal');
     expect(restoredSettings.targetWeightKg).toBe(110);
     expect(restoredMeasurements).toHaveLength(2);
-    expect(restoredPhotos).toHaveLength(1);
-    expect(restoredPhotos[0].date).toBe('2026-01-01');
-    expect(restoredPhotos[0].imageBlob.size).toBe(fakePhotoBytes.byteLength);
   });
 
   it('rejeita backup adulterado ou com versão incompatível sem corromper os dados', async () => {
@@ -141,8 +118,7 @@ describe('Backup completo ZIP e restauração validada', () => {
 
     const zipBlob = await createFullBackupZip(
       settings,
-      await dbA.measurements.toArray(),
-      []
+      await dbA.measurements.toArray()
     );
     const zip = await JSZip.loadAsync(await readBlobAsUint8Array(zipBlob));
     const rawJson = JSON.parse(await zip.file('backup.json')!.async('string')) as Record<

@@ -25,20 +25,6 @@ export interface Measurement {
   updatedAt: string;
 }
 
-export interface ProgressPhoto {
-  id: string;
-  date: string; // YYYY-MM-DD (local calendar date)
-  notes: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  imageBlob: Blob;
-  thumbnailBlob: Blob;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface GoalProgress {
   initialWeight: number | null;
   targetWeight: number | null;
@@ -103,24 +89,9 @@ export interface AppStatistics {
   waistRecordsCount: number;
 }
 
-export interface BackupPhotoMetadata {
-  id: string;
-  date: string;
-  notes: string;
-  mimeType: string;
-  width: number;
-  height: number;
-  sizeBytes: number;
-  fileName: string;
-  sha256: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface BackupDataPayload {
   settings: UserSettings;
   measurements: Measurement[];
-  photos: BackupPhotoMetadata[];
 }
 
 export interface BackupManifest {
@@ -133,7 +104,6 @@ export interface BackupManifest {
 
 export interface RestorableBackupPayload {
   manifest: BackupManifest;
-  photoBlobs: Record<string, Blob>;
 }
 
 export type BackupValidationResult =
@@ -147,7 +117,6 @@ export type BackupValidationResult =
         exportedAt: string;
         schemaVersion: number;
         measurementCount: number;
-        photoCount: number;
         hasSettings: boolean;
       };
       payload: RestorableBackupPayload;
